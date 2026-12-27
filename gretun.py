@@ -4,7 +4,7 @@ import base64, contextlib, hashlib, hmac, http.server, io, ipaddress, json, os, 
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -652,7 +652,7 @@ def deploy(cfg, peer, user, password, port):
         raise ValueError("Invalid SSH username, password or port")
     irans = cfg["irans"]
     if peer.get("external") and not (len(irans) > 1 and irans[1]):
-        raise ValueError("This tunnel already exists. SSH is only needed after adding a second Iran.")
+        return "This tunnel already exists and is in use. Nothing needed to be built."
     with open(os.path.abspath(__file__), "rb") as f:
         script = f.read()
     ssh_run(peer["ip"], port, user, password, "cat > gretun-join.py", script)
@@ -972,7 +972,7 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-all;back
 .empty{text-align:center;padding:30px 16px}
 </style></head><body><main id="app"></main><div id="veil" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div><div id="toast" role="status"></div><script>
 const T={fa:{pass:"رمز عبور",login:"ورود",logout:"خروج",home:"نقشه",locs:"اینباندها",relays:"تانل‌ها",iran:"ایران دوم",tools:"تنظیمات",
-down:"دریافت",upl:"ارسال",speed:"تست سرعت اوتباندها",h_speed:"سرعت هر اوتباند از ایران تا اینترنت (نه تا تارگت). هر کدام تا ۳۰ مگابایت مصرف می‌کند.",start:"شروع تست",testing:"در حال تست",fastest:"سریع‌ترین",failtest:"وصل نشد",sshu:"یوزر SSH سرور خارج",sshp:"رمز SSH (ذخیره نمی‌شود)",sshport:"پورت SSH",connect:"ساخت تانل روی خارج",h_ssh:"پنل با SSH وارد سرور خارج می‌شود و سمت خارج تانل را می‌سازد. برای نصب دستی، رمز را خالی بگذارید.",connecting:"در حال ساخت تانل، تا یک دقیقه طول می‌کشد…",result:"نتیجه",steps:"راه‌اندازی",st1:"نصب x-ui",st2:"ایجاد تانل",st3:"تعیین اوتباند تانل",st4:"افزودن اینباند",go:"انجام",setout:"تعیین اوتباند",noout:"بدون اوتباند",existing:"از اوتباندهای موجود x-ui",newone:"— کانفیگ جدید —",h_out:"کانفیگ VLESS همین سرور خارج. آدرسش خودکار با IP تانل عوض می‌شود.",needout:"اول اوتباند یک تانل را تعیین کنید.",conv:"تانل‌های دستی پیدا شد",h_conv:"با رمز SSH هر سرور، تانل‌های جدید ساخته می‌شوند و همین اینباندها (با آمارشان) به آن‌ها روت می‌شوند. تانل‌های قبلی پاک نمی‌شوند.",convgo:"تبدیل",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",ir:"ایران",map:"مسیر ترافیک",on:"وصل",off:"قطع",nodest:"اینباندی به این اوتباند روت نشده",
+down:"دریافت",upl:"ارسال",speed:"تست سرعت اوتباندها",h_speed:"سرعت هر اوتباند از ایران تا اینترنت (نه تا تارگت). هر کدام تا ۳۰ مگابایت مصرف می‌کند.",start:"شروع تست",testing:"در حال تست",fastest:"سریع‌ترین",failtest:"وصل نشد",sshu:"یوزر SSH سرور خارج",sshp:"رمز SSH (ذخیره نمی‌شود)",sshport:"پورت SSH",connect:"ساخت تانل روی خارج",h_ssh:"پنل با SSH وارد سرور خارج می‌شود و سمت خارج تانل را می‌سازد. برای نصب دستی، رمز را خالی بگذارید.",connecting:"در حال ساخت تانل، تا یک دقیقه طول می‌کشد…",result:"نتیجه",steps:"راه‌اندازی",st1:"نصب x-ui",st2:"ایجاد تانل",st3:"تعیین اوتباند تانل",st4:"افزودن اینباند",go:"انجام",setout:"تعیین اوتباند",noout:"بدون اوتباند",existing:"از اوتباندهای موجود x-ui",newone:"— کانفیگ جدید —",h_out:"کانفیگ VLESS همین سرور خارج. آدرسش خودکار با IP تانل عوض می‌شود.",needout:"اول اوتباند یک تانل را تعیین کنید.",conv:"تانل‌های دستی پیدا شد",h_conv:"با رمز SSH هر سرور، تانل‌های جدید ساخته می‌شوند و همین اینباندها (با آمارشان) به آن‌ها روت می‌شوند. تانل‌های قبلی پاک نمی‌شوند.",convgo:"تبدیل",w1:"۱. سرور خارج",w2:"۲. اوتباند (کانفیگ VLESS همین سرور)",w3:"۳. اینباند (پورت‌هایی که کاربر وصل می‌شود)",h_w:"بخش ۲ و ۳ را می‌توانید خالی بگذارید و بعداً پر کنید.",target:"آدرس تارگت (خالی = همین سرور)",needboth:"برای پورت‌ها باید اوتباند هم تعیین شود.",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",ir:"ایران",map:"مسیر ترافیک",on:"وصل",off:"قطع",nodest:"اینباندی به این اوتباند روت نشده",
 add:"افزودن اینباند",editing:"ویرایش اینباند",name:"نام (انگلیسی)",addr:"آدرس تارگت",ports:"پورت‌ها، با کاما",via:"اوتباند",save:"ذخیره",del:"حذف",edit:"ویرایش",cancel:"انصراف",yes:"بله، انجام بده",
 h_locs:"اینباند تانل روی ایران: پورت‌ها، آدرس تارگت و اوتباندی که به آن روت می‌شود.",none:"هنوز اینباندی ندارید. اولین اینباند را اضافه کنید.",
 h_relays:"اول تانل را بسازید، بعد اوتباند همان تانل را تعیین کنید.",addrelay:"ایجاد تانل",ip:"IP عمومی سرور",link:"لینک VLESS یا JSON اوتباند این سرور",chlink:"تغییر کانفیگ",cmds:"دستور نصب",h_cmds:"هر دستور را روی همان سرور خارج اجرا کنید.",ping:"پینگ",total:"مصرف",
@@ -981,7 +981,7 @@ s2:"۲. انتقال کاربرها به این سرور",h_s2:"رکورد دا�
 restart:"راه‌اندازی مجدد تانل‌ها",run:"روشن",stop:"خاموش",missing:"x-ui روی این سرور نصب نیست و تانل بدون آن کار نمی‌کند.",install:"نصب x-ui",installing:"در حال نصب… چند دقیقه طول می‌کشد.",failed:"نصب ناموفق بود. گزارش را ببینید.",creds:"ورود به پنل x-ui",apply:"اعمال تنظیمات روی x-ui",
 theme:"تم روشن / تیره",copy:"کپی",copied:"کپی شد",ok:"انجام شد",wait:"در حال انجام…",clash:"این پورت‌ها اینباند دیگری دارند. غیرفعال شوند؟",restartq:"تانل‌ها چند ثانیه قطع می‌شوند.",applyq:"x-ui ری‌استارت می‌شود و کاربرها چند ثانیه قطع می‌شوند."},
 en:{pass:"Password",login:"Sign in",logout:"Sign out",home:"Map",locs:"Inbounds",relays:"Tunnels",iran:"Second Iran",tools:"Settings",
-down:"Received",upl:"Sent",speed:"Outbound speed test",h_speed:"Speed of each outbound from Iran to the internet (not to the target). Uses up to 30 MB each.",start:"Start test",testing:"Testing",fastest:"Fastest",failtest:"failed",sshu:"SSH user of the foreign server",sshp:"SSH password (not stored)",sshport:"SSH port",connect:"Build tunnel on foreign",h_ssh:"The panel logs in over SSH and builds the foreign side. Leave the password empty to install by hand.",connecting:"Building the tunnel, up to a minute…",result:"Result",steps:"Setup",st1:"Install x-ui",st2:"Create a tunnel",st3:"Set the tunnel outbound",st4:"Add an inbound",go:"Go",setout:"Set outbound",noout:"No outbound",existing:"Use an outbound x-ui already has",newone:"— new config —",h_out:"VLESS config of this same foreign server. Its address is replaced by the tunnel IP.",needout:"Set the outbound of a tunnel first.",conv:"Hand-made tunnels found",h_conv:"With the SSH password of each server, new tunnels are built and your inbounds (with their counters) are routed to them. Old tunnels are kept.",convgo:"Convert",cpu:"CPU",mem:"Memory",disk:"Disk",ir:"Iran",map:"Traffic paths",on:"Up",off:"Down",nodest:"No inbound is routed to this outbound",
+down:"Received",upl:"Sent",speed:"Outbound speed test",h_speed:"Speed of each outbound from Iran to the internet (not to the target). Uses up to 30 MB each.",start:"Start test",testing:"Testing",fastest:"Fastest",failtest:"failed",sshu:"SSH user of the foreign server",sshp:"SSH password (not stored)",sshport:"SSH port",connect:"Build tunnel on foreign",h_ssh:"The panel logs in over SSH and builds the foreign side. Leave the password empty to install by hand.",connecting:"Building the tunnel, up to a minute…",result:"Result",steps:"Setup",st1:"Install x-ui",st2:"Create a tunnel",st3:"Set the tunnel outbound",st4:"Add an inbound",go:"Go",setout:"Set outbound",noout:"No outbound",existing:"Use an outbound x-ui already has",newone:"— new config —",h_out:"VLESS config of this same foreign server. Its address is replaced by the tunnel IP.",needout:"Set the outbound of a tunnel first.",conv:"Hand-made tunnels found",h_conv:"With the SSH password of each server, new tunnels are built and your inbounds (with their counters) are routed to them. Old tunnels are kept.",convgo:"Convert",w1:"1. Foreign server",w2:"2. Outbound (VLESS config of this server)",w3:"3. Inbound (ports users connect to)",h_w:"Sections 2 and 3 can be left empty and filled in later.",target:"Target address (empty = this server)",needboth:"Set an outbound too if you give ports.",cpu:"CPU",mem:"Memory",disk:"Disk",ir:"Iran",map:"Traffic paths",on:"Up",off:"Down",nodest:"No inbound is routed to this outbound",
 add:"Add inbound",editing:"Edit inbound",name:"Name",addr:"Target address",ports:"Ports, comma separated",via:"Outbound",save:"Save",del:"Delete",edit:"Edit",cancel:"Cancel",yes:"Yes, do it",
 h_locs:"Tunnel inbounds on Iran: ports, target address and the outbound they route to.",none:"No inbounds yet. Add your first one.",
 h_relays:"Create the tunnel first, then set its outbound.",addrelay:"Create tunnel",ip:"Server public IP",link:"VLESS link or outbound JSON of this server",chlink:"Change config",cmds:"Install commands",h_cmds:"Run each command on that foreign server.",ping:"Ping",total:"Usage",
@@ -1036,12 +1036,18 @@ d={...d,ssh_user:val("su"),ssh_pass:$("sp_").value,ssh_port:val("so")};
 try{const j=await api(a,d);toast("");await load();if(j.text)sheet(`<h2>${t("result")}</h2><pre>${esc(j.text)}</pre>`);else{closeSheet();toast(t("ok"))}}
 catch(e){toast(e.message,true)}finally{btn.disabled=false}}
 function deploySheet(i){sheet(`<h2>${t("connect")}: ${esc(S.peers[i].name)}</h2>${sshFields()}<button class="pri w" onclick="sshRun(this,'deploy',{name:S.peers[${i}].name})">${t("connect")}</button>`)}
-function relaySheet(){sheet(`<h2>${t("addrelay")}</h2>${field("rn","name")}${field("ri","ip")}${sshFields()}<button class="pri w" onclick="sshRun(this,'relay',{name:val('rn'),ip:val('ri')})">${t("save")}</button>`)}
-async function speedPoll(){let x;try{x=await api("speed")}catch(e){return}if(!$("sp"))return;
-$("sp").innerHTML=x.rows.map((r,i)=>`<div class="dest"><div class="grow"><b>${esc(r.name)}</b> ${!x.running&&i==0&&r.down?`<span class="pill ok">${t("fastest")}</span>`:""}</div>
-<small class="ltr">${r.ms==null?t("failtest"):"↓ "+r.down+"  ↑ "+r.up+" Mbps · "+r.ms+" ms"}</small></div>`).join("")+(x.running?`<p>${t("testing")} ${esc(x.now)}…</p>`:x.error?`<p class="bad">${esc(x.error)}</p>`:"");
-if(x.running)setTimeout(speedPoll,2000)}
-function speedSheet(){sheet(`<h2>${t("speed")}</h2><p>${t("h_speed")}</p><button class="pri w" onclick="api('speed_start').then(speedPoll).catch(e=>toast(e.message,true))">${t("start")}</button><div id="sp"></div>`);speedPoll()}
+async function relaySheet(){let tags=[];try{tags=(await api("outbounds")).tags}catch(e){}
+sheet(`<h2>${t("addrelay")}</h2><p>${t("h_w")}</p><h3>${t("w1")}</h3>${field("rn","name")}${field("ri","ip")}${sshFields()}
+<h3>${t("w2")}</h3>${tags.length?`<label>${t("existing")}<select id="kf"><option value="">${t("newone")}</option>${tags.map(x=>`<option>${esc(x)}</option>`).join("")}</select></label>`:""}${area("rl","link")}
+<h3>${t("w3")}</h3>${field("wp","ports")}${field("wt","target")}<button class="pri w" onclick="createTunnel(this)">${t("addrelay")}</button>`)}
+async function createTunnel(btn){const d={name:val("rn").toLowerCase(),ip:val("ri"),link:val("rl"),from:$("kf")?$("kf").value:"",ssh_user:val("su"),ssh_pass:$("sp_").value,ssh_port:val("so")};
+const ports=val("wp"),address=val("wt")||d.ip;if(ports&&!d.link&&!d.from)return toast(t("needboth"),true);
+btn.disabled=true;toast(t("connecting"));clearTimeout(timer);
+try{let text=S.peers.some(p=>p.name==d.name&&p.ip==d.ip)?"":(await api("relay",d)).text||"";
+if(ports){const loc={name:d.name,address,ports,via:d.name};const j=await api("location",loc);
+if(j.clash&&await ask(t("clash")+" "+j.clash))await api("location",{...loc,replace:true})}
+closeSheet();toast("");await load();if(text)sheet(`<h2>${t("result")}</h2><pre>${esc(text)}</pre>`);else toast(t("ok"))}
+catch(e){await load();toast(e.message,true)}finally{btn.disabled=false}}
 function cmdSheet(){sheet(`<h2>${t("cmds")}</h2><p>${t("h_cmds")}</p>${output("oc")}`);run(null,"commands",{},"oc")}
 async function confirmRun(a,q,d){if(await ask(t(q)))run(null,a,d)}
 async function dns(){const d={token:val("dt"),zone:val("dz"),name:val("dn")};if(await ask(t("switch")+"?"))run(null,"dns",d)}
@@ -1056,7 +1062,7 @@ return `<div class="card"><h2>${t("steps")}</h2>${done.map((d,i)=>`<div class="d
 const pages={
 home:()=>`${steps()}${xuiCard()}<div class="card"><div class="speed">${[["down","--ac",0],["upl","--up",1]].map(([k,c,i])=>`<div><small><i style="background:var(${c})"></i>${t(k)}</small><b>${size(rate[i])}/s</b></div>`).join("")}</div>${chart()}
 <div class="res">${["cpu","mem","disk"].map(k=>`<small>${t(k)} <span class="ltr">${S.metrics[k]}%</span></small>`).join("")}</div></div>
-<h3>${t("map")}</h3><div class="root">${t("ir")} ${S.index}<span class="ltr">${esc(S.ip)}</span></div><div class="tree">${S.peers.concat(S.locations.some(l=>l.via=="direct")?[{name:"direct",up:true,ms:null}]:[]).map(p=>{const ls=S.locations.filter(l=>l.via==p.name);
+${addBtn("addrelay","relaySheet()")}<h3>${t("map")}</h3><div class="root">${t("ir")} ${S.index}<span class="ltr">${esc(S.ip)}</span></div><div class="tree">${S.peers.concat(S.locations.some(l=>l.via=="direct")?[{name:"direct",up:true,ms:null}]:[]).map(p=>{const ls=S.locations.filter(l=>l.via==p.name);
 return `<div class="branch ${p.up?"":"off"}"><span class="wire"></span><div class="card"><div class="row"><h2>${esc(p.name)}</h2><span>${p.ms==null?"":`<small class="ltr">${Math.round(p.ms)} ms</small> `}${pill(p.up)}</span></div>
 ${ls.map(l=>`<div class="dest">${icon("locs")}<div class="grow"><b>${esc(l.name)}</b><br><small class="ltr">${esc(l.address)}</small></div><div>${chips(l.ports)}</div></div>`).join("")||`<div class="dest"><small>${t("nodest")}</small></div>`}</div></div>`}).join("")}</div>`,
 locs:()=>`<p>${t("h_locs")}</p>${S.locations.map((l,i)=>`<div class="card row"><div class="grow"><h2>${esc(l.name)} <small>${esc(l.via)}</small></h2><small class="ltr">${esc(l.address)}</small><div>${chips(l.ports)}</div></div>
@@ -1130,7 +1136,7 @@ def web_action(name, d):
     relays = [p["name"] for p in cfg["peers"]]
     if name == "outbounds":
         return {"tags": [o["tag"] for o in xui_outbounds()]}
-    if name == "link" and text("from"):  # copy an outbound that x-ui already has
+    if name in ("link", "relay") and text("from"):  # copy an outbound that x-ui already has
         o = next((o for o in xui_outbounds() if o["tag"] == text("from")), None)
         if not o:
             raise ValueError("Outbound not found")
