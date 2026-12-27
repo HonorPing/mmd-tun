@@ -3,7 +3,7 @@
 import base64, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, time
 import urllib.parse, urllib.request
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -475,19 +475,11 @@ def switch_dns(cfg):
 
 
 def update():
-    global UPDATE_URL
-    url = UPDATE_URL or ask("Raw URL of gretun.py")
-    if not url.startswith("https://"):
-        return print("An https URL is required.")
-    with urllib.request.urlopen(url, timeout=30) as r:
+    with urllib.request.urlopen(UPDATE_URL, timeout=30) as r:
         new = r.read().decode()
     compile(new, "gretun", "exec")
     if "gretun - GRE" not in new:
         return print("That file is not gretun.")
-    if not UPDATE_URL:
-        new = new.replace('UPDATE_URL = ""', f"UPDATE_URL = {url!r}", 1)
-    elif 'UPDATE_URL = ""' in new:
-        new = new.replace('UPDATE_URL = ""', f"UPDATE_URL = {UPDATE_URL!r}", 1)
     if os.path.exists(BIN):
         shutil.copy(BIN, BIN + ".bak")
     with open(BIN + ".new", "w") as f:
