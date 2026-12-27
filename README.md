@@ -13,11 +13,11 @@ user -> domain -> Iran (x-ui tunnel inbound) -> VLESS over GRE -> relay -> locat
 
 ## Install (Iran server)
 ```bash
-curl -Ls https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py -o gretun.py && python3 gretun.py
+curl -Ls https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py -o gretun.py && python3 gretun.py app
 ```
-Choose **Set up this server as Iran**, enter the Iran and relay IPs, run the printed command on each relay, then paste your VLESS links and add inbounds.
+Open the printed link, then follow the steps: install x-ui, create a tunnel (foreign IP and SSH password), set the tunnel outbound, add inbounds.
 
-After installation run `gretun` to open the menu.
+After installation run `gretun` for the terminal menu.
 
 ## Menu
 The top of the screen shows tunnel status and your locations.
