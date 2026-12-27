@@ -29,7 +29,7 @@ The top of the screen shows tunnel status and your locations.
 4. **Tools** - restart tunnels, update, uninstall
 
 ## Existing hand-made setup
-**Use my current setup as it is** only reads your GRE tunnels and x-ui and shows their status (menu and mini app). Nothing is changed.
+**Manage my current setup as it is** reads your GRE tunnels and x-ui without changing anything. When you later add, edit or remove a location, only those ports change (removed inbounds are disabled, not deleted).
 
 Choose **Import the existing setup of this server**. It reads the tunnel inbounds, routing and VLESS outbounds from x-ui, builds new GRE tunnels next to the old ones, and switches x-ui only after they respond. Your inbounds are kept (name, traffic counters, limits); only their routing changes.
 

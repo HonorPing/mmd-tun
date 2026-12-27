@@ -4,7 +4,7 @@ import base64, contextlib, hashlib, hmac, http.server, io, ipaddress, json, os, 
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -327,6 +327,9 @@ def write_db(cfg, replace_ports=False):
 
 
 def apply(cfg, replace=False, interactive=True):
+    if cfg.get("mode") == "view":
+        apply_view(cfg)
+        return []
     if not os.path.exists(XUI_DB):
         raise RuntimeError("x-ui database not found. Install 3x-ui (SQLite) first.")
     xray_test(*build(cfg))
@@ -510,7 +513,7 @@ def read_setup(cfg):
         for rule in t.get("routing", {}).get("rules", []):
             for tag in rule.get("inboundTag") or []:
                 route.setdefault(tag, rule.get("outboundTag"))
-        names = gre_names()
+        names, labels = gre_names(), cfg.get("labels", {})
         for tag, port, raw in rows:
             st, o, via = json.loads(raw), outs.get(route.get(tag)), "direct"
             address = st.get("rewriteAddress") or st.get("address") or "?"
@@ -520,13 +523,144 @@ def read_setup(cfg):
                 via = next((p["name"] for p in peers if gre and p["dev"] == gre[0]), "direct")
             loc = next((l for l in locations if l["address"] == address and l["via"] == via), None)
             if not loc:
-                loc = {"name": short_name(names.get(address, "srv" + address.split(".")[-1]),
-                                          [l["name"] for l in locations]),
+                label = labels.get(f"{address}|{via}") or names.get(address, "srv" + address.split(".")[-1])
+                loc = {"name": short_name(label, [l["name"] for l in locations]),
                        "address": address, "ports": [], "via": via}
                 locations.append(loc)
             loc["ports"].append(port)
     return dict(cfg, peers=peers, locations=locations,
                 irans=cfg.get("irans") or [local, ""])
+
+
+def server_of(o):
+    st = o["settings"]
+    return st["vnext"][0] if st.get("vnext") else st
+
+
+def relay_outbound(t, peer):
+    """Tag of the VLESS outbound that goes through this relay's tunnel (the used one first)."""
+    used = {r.get("outboundTag") for r in t.get("routing", {}).get("rules", []) if r.get("inboundTag")}
+    tags = [o["tag"] for o in t.get("outbounds", []) if o.get("protocol") == "vless"
+            and (gre_of(server_of(o)["address"]) or [None])[0] == peer["dev"]]
+    tags.sort(key=lambda x: x not in used)
+    if not tags:
+        raise ValueError(f"Relay {peer['name']} has no VLESS outbound yet. Add its link first.")
+    return tags[0]
+
+
+def port_map(locations):
+    return {port: (l["address"], l["via"]) for l in locations for port in l["ports"]}
+
+
+def edit_db(change):
+    """Stop x-ui, back up, run change(db, template), restore the backup if xray fails."""
+    must("systemctl", "stop", "x-ui")
+    backup = f"{XUI_DB}.gretun-{time.time_ns()}"
+    ok = False
+    try:
+        src, dst = sqlite3.connect(XUI_DB), sqlite3.connect(backup)
+        src.backup(dst)
+        dst.close()
+        os.chmod(backup, 0o600)
+        try:
+            t, exists = template(src)
+            change(src, t)
+            if not exists:
+                src.execute("DELETE FROM settings WHERE key='xrayTemplateConfig'")
+                src.execute("INSERT INTO settings (key, value) VALUES ('xrayTemplateConfig', '')")
+            src.execute("UPDATE settings SET value=? WHERE key='xrayTemplateConfig'",
+                        (json.dumps(t, indent=2),))
+            src.commit()
+            ok = True
+        finally:
+            src.close()
+    finally:
+        sh("systemctl", "start", "x-ui")
+    if ok:
+        time.sleep(4)
+        if sh("pgrep", "-f", "xray-linux").returncode == 1:  # xray did not come up
+            must("systemctl", "stop", "x-ui")
+            for extra in ("-wal", "-shm"):
+                if os.path.exists(XUI_DB + extra):
+                    os.remove(XUI_DB + extra)
+            shutil.copy(backup, XUI_DB)
+            must("systemctl", "start", "x-ui")
+            raise RuntimeError("Xray did not start, so the previous settings were restored.")
+    print("x-ui updated. Backup:", backup)
+
+
+def apply_view(cfg):
+    """Change only the ports that differ from what x-ui has now."""
+    live = read_setup(cfg)
+    now, want = port_map(live["locations"]), port_map(cfg["locations"])
+    cfg.setdefault("labels", {}).update({f"{l['address']}|{l['via']}": l["name"] for l in cfg["locations"]})
+    save(cfg)
+    if now == want:
+        return
+    peers = {p["name"]: p for p in live["peers"]}
+
+    def change(db, t):
+        cols = [r[1] for r in db.execute("PRAGMA table_info(inbounds)")]
+        rules = t.setdefault("routing", {}).setdefault("rules", [])
+        for port in set(now) - set(want):  # removed: disable, never delete
+            db.execute("UPDATE inbounds SET enable=0 WHERE port=? AND protocol IN "
+                       "('tunnel','dokodemo-door')", (port,))
+        for port, (address, via) in want.items():
+            if now.get(port) == (address, via):
+                continue
+            row = db.execute("SELECT tag, protocol, settings FROM inbounds WHERE port=?",
+                             (port,)).fetchone()
+            if row and row[1] not in ("tunnel", "dokodemo-door"):
+                raise ValueError(f"Port {port} is used by a {row[1]} inbound")
+            if row:
+                tag, st = row[0], json.loads(row[2])
+                st["rewriteAddress" if "rewriteAddress" in st else "address"] = address
+                db.execute("UPDATE inbounds SET settings=?, enable=1 WHERE tag=?",
+                           (json.dumps(st), tag))
+            else:
+                tag = f"in-{port}-tcp"
+                st = {"rewriteAddress": address, "rewritePort": port, "portMap": {},
+                      "allowedNetwork": "tcp,udp", "followRedirect": False}
+                new = {"user_id": 1, "up": 0, "down": 0, "total": 0, "remark": f"gretun-{port}",
+                       "enable": 1, "expiry_time": 0, "listen": "", "port": port,
+                       "protocol": "tunnel", "settings": json.dumps(st), "stream_settings": "",
+                       "tag": tag, "sniffing": json.dumps({"enabled": False})}
+                new = {k: v for k, v in new.items() if k in cols}
+                db.execute(f"INSERT INTO inbounds ({','.join(new)}) VALUES "
+                           f"({','.join('?' * len(new))})", list(new.values()))
+            if via == "direct":
+                continue
+            out = relay_outbound(t, peers[via])
+            current = next((r for r in rules if tag in (r.get("inboundTag") or [])), None)
+            if current and current.get("outboundTag") == out:
+                continue
+            for rule in list(rules):
+                if tag in (rule.get("inboundTag") or []):
+                    rule["inboundTag"].remove(tag)
+                    if not rule["inboundTag"]:
+                        rules.remove(rule)
+            same = next((r for r in rules if r.get("outboundTag") == out and r.get("inboundTag")
+                         and set(r) <= {"type", "inboundTag", "outboundTag"}), None)
+            if same:
+                same["inboundTag"].append(tag)
+            else:
+                rules.append({"type": "field", "inboundTag": [tag], "outboundTag": out})
+        for port in want:
+            if "Status: active" in sh("ufw", "status").stdout:
+                sh("ufw", "allow", str(port))
+
+    edit_db(change)
+
+
+def add_outbound(cfg, name, link):
+    """Add (or replace) gretun's own VLESS outbound for a hand-made tunnel."""
+    peer = next(p for p in cfg["peers"] if p["name"] == name)
+    o = dict(parse_vless(link, peer["addr"]), tag="out-" + name)
+
+    def change(db, t):
+        t["outbounds"] = [x for x in t.get("outbounds", []) if x.get("tag") != o["tag"]] + [o]
+
+    edit_db(change)
 
 
 def view_existing(cfg):
@@ -538,7 +672,7 @@ def view_existing(cfg):
     if not new["irans"][0]:
         return print("Could not detect this server's IP.")
     install(new)
-    print("Done. Nothing was changed in x-ui or in your tunnels.")
+    print("Done. Nothing was changed. Edits you make later change only what you edit.")
 
 
 # ---------- menu actions ----------
@@ -608,6 +742,8 @@ def choose(title, items):
 
 
 def ready(cfg):
+    if cfg.get("mode") == "view":
+        return bool(cfg.get("peers"))
     return cfg.get("peers") and all(p.get("link") or p.get("outbound") for p in cfg["peers"])
 
 
@@ -660,6 +796,9 @@ def remove_location(cfg):
 
 
 def change_link(cfg):
+    if cfg.get("mode") == "view":
+        p = cfg["peers"][choose("Add the VLESS link of:", [x["name"] for x in cfg["peers"]])]
+        return add_outbound(cfg, p["name"], ask("VLESS link"))
     p = cfg["peers"][choose("Change the VLESS link of:", [x["name"] for x in cfg["peers"]])]
     link = ask("New VLESS link")
     parse_vless(link, vip(p["id"]))
@@ -903,7 +1042,7 @@ locs:()=>`<p>${t("h_locs")}</p>${S.locations.map((l,i)=>`<div class="card row"><
 <button class="ic" aria-label="${t("edit")}" onclick="locSheet(${i})">${icon("edit")}</button><button class="ic bad" aria-label="${t("del")}" onclick="delLoc(${i})">${icon("del")}</button></div>`).join("")||`<div class="card empty">${t("none")}</div>`}${addBtn("add","locSheet(-1)")}`,
 relays:()=>`<p>${t("h_relays")}</p>${S.peers.map((p,i)=>`<div class="card"><div class="row"><div><h2>${esc(p.name)}</h2><small class="ltr">${esc(p.ip)}</small></div>${pill(p.up)}</div>
 <div class="row" style="margin-top:10px"><small>${t("ping")} <span class="ltr">${p.ms==null?"—":Math.round(p.ms)+" ms"}</span></small><small>${t("total")} <span class="ltr">${size(p.rx+p.tx)}</span></small><button onclick="linkSheet(${i})">${t("chlink")}</button></div></div>`).join("")}
-<button class="w" onclick="cmdSheet()">${t("cmds")}</button>${addBtn("addrelay","relaySheet()")}`,
+${S.view?"":`<button class="w" onclick="cmdSheet()">${t("cmds")}</button>${addBtn("addrelay","relaySheet()")}`}`,
 iran:()=>`<div class="card"><h2>${t("s1")}</h2><p>${t("h_s1")}</p>${field("oi","otherip","text",S.other)}<button class="pri w" onclick="run(this,'iran2',{ip:val('oi')},'oe')">${t("export")}</button>${output("oe")}</div>
 <div class="card"><h2>${t("s2")}</h2><p>${t("h_s2")}</p>${field("dt","token","password")}${field("dz","zone")}${field("dn","record")}<button class="pri w" onclick="dns()">${t("switch")}</button></div>`,
 tools:()=>`${xuiCard()}${S.xui.installed?`<div class="card"><div class="row"><h2>x-ui</h2><span class="pill ${S.xui.active?"ok":"bad"}">${t(S.xui.active?"run":"stop")}</span></div>
@@ -912,7 +1051,7 @@ ${S.xui.creds?`<p>${t("creds")}</p><pre id="cr">${esc(S.xui.creds)}</pre><button
 function draw(){const h=document.documentElement;h.lang=lang;h.dir=lang=="fa"?"rtl":"ltr";h.dataset.t=theme;
 const top=`<header><div class="row"><h1>gretun</h1>${S?`<small class="ltr">v${esc(S.version)}</small>`:""}</div><button onclick="setLang()">${lang=="fa"?"English":"فارسی"}</button></header>`;
 if(!S){$("app").innerHTML=top+`<div class="card" style="max-width:380px;margin:60px auto">${field("pw","pass","password")}<button class="pri w" onclick="login()">${t("login")}</button></div>`;$("pw").onkeydown=e=>{if(e.key=="Enter")login()};return}
-$("app").innerHTML=top+pages[tab]()+`<nav>${(S.view?["home","tools"]:["home","locs","relays","iran","tools"]).map(k=>`<button class="${tab==k?"on":""}" onclick="go('${k}')">${icon(k)}${t(k)}</button>`).join("")}</nav>`}
+$("app").innerHTML=top+pages[tab]()+`<nav>${(S.view?["home","locs","relays","tools"]:["home","locs","relays","iran","tools"]).map(k=>`<button class="${tab==k?"on":""}" onclick="go('${k}')">${icon(k)}${t(k)}</button>`).join("")}</nav>`}
 async function login(){try{await api("login",{password:val("pw")});await load()}catch(e){toast(e.message,true)}}
 setInterval(async()=>{if(S&&tab=="home"&&!document.hidden&&S.xui.installed){try{S=await api("state");sample();if(tab=="home")draw()}catch(e){}}},3000);
 load();</script></body></html>"""
@@ -950,7 +1089,7 @@ def web_action(name, d):
     cfg = load()
     if cfg.get("role") != "iran":
         raise ValueError("Set up this server from the terminal first")
-    if cfg.get("mode") == "view" and name not in ("state", "dns", "xui_log"):
+    if cfg.get("mode") == "view" and name not in ("state", "dns", "xui_log", "location", "delete", "link"):
         raise ValueError("View mode: change tunnels and routing by hand")
     text = lambda k: str(d.get(k, "")).strip()
     relays = [p["name"] for p in cfg["peers"]]
@@ -987,6 +1126,9 @@ def web_action(name, d):
     if name == "delete":
         cfg["locations"] = [l for l in cfg["locations"] if l["name"] != text("name")]
         return commit_xui(cfg, d)
+    if name == "link" and cfg.get("mode") == "view":
+        add_outbound(cfg, text("name"), text("link"))
+        return {}
     if name == "link":
         p = next(p for p in cfg["peers"] if p["name"] == text("name"))
         parse_vless(text("link"), vip(p["id"]))
@@ -1269,11 +1411,14 @@ def submenu(title, entries):
 
 def entries_for(cfg):
     tools = [("Update script", lambda c: update()), ("Uninstall", uninstall)]
-    view = ("Use my current setup as it is (changes nothing)", view_existing)
+    view = ("Manage my current setup as it is", view_existing)
     if cfg.get("pending"):
         return [view, ("Continue import (new gretun tunnels)", import_existing)] + tools
     if cfg.get("mode") == "view":
-        return [("Mini App (web panel)", lambda c: submenu("Mini App", [
+        return [("Locations", lambda c: submenu("Locations", [
+                    ("Add or edit", add_locations), ("Remove", remove_location)])),
+                ("Add a VLESS link to a relay", change_link),
+                ("Mini App (web panel)", lambda c: submenu("Mini App", [
                     ("Start / get link and new password", web_start), ("Stop", web_stop)])),
                 ("Point domain to THIS server", switch_dns)] + tools
     if not cfg:
