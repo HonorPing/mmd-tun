@@ -28,6 +28,9 @@ The top of the screen shows tunnel status and your locations.
 3. **Second Iran & switching** - export code, point the domain to this server
 4. **Tools** - restart tunnels, update, uninstall
 
+## Existing hand-made setup
+Choose **Import the existing setup of this server**. It reads the tunnel inbounds, routing and VLESS outbounds from x-ui, builds new GRE tunnels next to the old ones, and switches x-ui only after they respond.
+
 ## Second Iran server
 1. On Iran 1 choose **Second Iran & switching** and run the printed commands on the relays.
 2. On Iran 2 install x-ui and this script, choose **Copy setup from the first Iran server** and paste the export code.

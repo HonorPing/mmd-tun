@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """gretun - GRE + x-ui tunnel manager (Iran <-> foreign relays)."""
 import base64, contextlib, hashlib, hmac, http.server, io, ipaddress, json, os, re
-import secrets, shutil, sqlite3, ssl, subprocess, sys, tempfile, threading, time
+import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -196,6 +196,16 @@ def parse_vless(link, address):
             "settings": {"address": address, "port": u.port, **user}}
 
 
+def outbound(p):
+    """Outbound of a relay, from its vless link or from an imported x-ui outbound."""
+    if not p.get("outbound"):
+        return parse_vless(p["link"], vip(p["id"]))
+    o = json.loads(json.dumps(p["outbound"]))
+    st = o["settings"]
+    (st["vnext"][0] if st.get("vnext") else st)["address"] = vip(p["id"])
+    return o
+
+
 def template(db):
     row = db.execute("SELECT value FROM settings WHERE key='xrayTemplateConfig'").fetchone()
     if row and row[0].strip():
@@ -209,7 +219,7 @@ def template(db):
 def build(cfg):
     outs = []
     for p in cfg["peers"]:
-        o = parse_vless(p["link"], vip(p["id"]))
+        o = outbound(p)
         o["tag"] = "gt-out-" + p["name"]
         outs.append(o)
     ins, rules, seen = [], [], set()
@@ -219,9 +229,10 @@ def build(cfg):
                 raise ValueError(f"Port {port} is used by two locations")
             seen.add(port)
             tag = f"gt-in-{port}"
+            network = cfg.get("net", {}).get(str(port), "tcp,udp")
             settings = {"rewriteAddress": loc["address"], "rewritePort": port,
-                        "allowedNetwork": "tcp,udp", "address": loc["address"],
-                        "port": port, "network": "tcp,udp", "portMap": {},
+                        "allowedNetwork": network, "address": loc["address"],
+                        "port": port, "network": network, "portMap": {},
                         "followRedirect": False}
             ins.append({"remark": f"gt-{loc['name']}-{port}", "port": port,
                         "tag": tag, "settings": settings})
@@ -325,6 +336,119 @@ def apply(cfg, replace=False, interactive=True):
         sh("systemctl", "start", "x-ui")
 
 
+# ---------- import a hand-made setup ----------
+def short_name(text, taken):
+    base = re.sub(r"[^a-z0-9-]", "", text.lower())[:9] or "srv"
+    name, n = base, 2
+    while name in taken:
+        name, n = f"{base}-{n}", n + 1
+    return name
+
+
+def gre_of(address):
+    """(device, remote public ip, local public ip) of the GRE tunnel that reaches address"""
+    m = re.search(r"\bdev (\S+)", sh("ip", "-4", "route", "get", address).stdout)
+    if not m:
+        return None
+    t = re.search(r"gre/ip\s+remote (\S+)\s+local (\S+)", sh("ip", "tunnel", "show", m.group(1)).stdout)
+    return (m.group(1), t.group(1), t.group(2)) if t else None
+
+
+def gre_names():
+    out = sh("ip", "tunnel", "show").stdout
+    return {ip: dev.removeprefix("gre-") for dev, ip in
+            re.findall(r"^(\S+?): gre/ip\s+remote (\d\S*)", out, re.M) if not re.match(r"gt\d", dev)}
+
+
+def scan():
+    """Read the tunnel inbounds, routing and relay outbounds of the current x-ui."""
+    db = sqlite3.connect(f"file:{XUI_DB}?mode=ro", uri=True)
+    try:
+        t, _ = template(db)
+        rows = db.execute("SELECT tag, port, settings FROM inbounds WHERE enable "
+                          "AND protocol IN ('tunnel','dokodemo-door')").fetchall()
+    finally:
+        db.close()
+    outs = {o.get("tag"): o for o in t.get("outbounds", []) if o.get("protocol") == "vless"}
+    route = {}
+    for rule in t.get("routing", {}).get("rules", []):
+        for tag in rule.get("inboundTag") or []:
+            route.setdefault(tag, rule.get("outboundTag"))
+    peers, locations, net, skipped, local = {}, [], {}, [], ""
+    names = gre_names()
+    for tag, port, raw in rows:
+        st, o = json.loads(raw), outs.get(route.get(tag))
+        address = st.get("rewriteAddress") or st.get("address")
+        if not o or not address or (st.get("rewritePort") or st.get("port")) != port:
+            skipped.append(port)
+            continue
+        server = o["settings"]["vnext"][0] if o["settings"].get("vnext") else o["settings"]
+        gre = gre_of(server["address"])
+        if not gre:
+            skipped.append(port)
+            continue
+        dev, remote, local = gre
+        if o["tag"] not in peers:
+            taken = [p["name"] for p in peers.values()]
+            keep = {k: o[k] for k in ("protocol", "settings", "streamSettings", "mux") if k in o}
+            peers[o["tag"]] = {"id": len(peers) + 1, "ip": remote, "link": "", "outbound": keep,
+                               "name": short_name(dev.removeprefix("gre-"), taken),
+                               "port": server["port"]}
+        via = peers[o["tag"]]["name"]
+        loc = next((l for l in locations if l["address"] == address and l["via"] == via), None)
+        if not loc:
+            loc = {"name": short_name(names.get(address, "srv" + address.split(".")[-1]),
+                                      [l["name"] for l in locations]),
+                   "address": address, "ports": [], "via": via}
+            locations.append(loc)
+        loc["ports"].append(port)
+        net[str(port)] = st.get("allowedNetwork") or st.get("network") or "tcp"
+    return local, list(peers.values()), locations, net, skipped
+
+
+def listening(ip, port):
+    with socket.socket() as s_:
+        s_.settimeout(4)
+        return s_.connect_ex((ip, port)) == 0
+
+
+def import_existing(cfg):
+    if not cfg.get("pending"):
+        if cfg:
+            return print("This server is already set up.")
+        local, peers, locations, net, skipped = scan()
+        if not peers:
+            return print("Found no tunnel inbound routed to a VLESS outbound over GRE.")
+        print("\nRelays:")
+        for p in peers:
+            print(f"  {p['name']:10} {p['ip']}  (VLESS port {p['port']})")
+        print("Locations:")
+        for l in locations:
+            print("  " + describe(l))
+        if skipped:
+            print("Not imported (no route to a relay):", skipped)
+        if ask("Is this correct? (y/n)", "n") != "y":
+            return
+        cfg = {"role": "iran", "index": 1, "pending": True, "peers": peers,
+               "locations": locations, "net": net,
+               "irans": [local, ask_ip("Second Iran IP", True)]}
+    install(cfg)  # new tunnels next to the old ones; x-ui is not touched yet
+    join_commands(cfg)
+    ask("\nRun the commands above, then press Enter", optional=True)
+    bad = [p["name"] for p in cfg["peers"]
+           if not (ping(vip(p["id"])) and listening(vip(p["id"]), p["port"]))]
+    if bad:
+        return print(f"No connection through: {', '.join(bad)}. x-ui was not changed; "
+                     "choose Import again to retry.")
+    print("New tunnels work. Old inbounds on these ports will be disabled.")
+    if ask("Switch x-ui to gretun now? (y/n)", "n") != "y":
+        return
+    apply(cfg, replace=True)
+    del cfg["pending"]
+    save(cfg)
+    print("Done. The old tunnels and outbounds were left in place for rollback.")
+
+
 # ---------- menu actions ----------
 def join_commands(cfg):
     for p in cfg["peers"]:
@@ -367,7 +491,7 @@ def setup_iran(cfg):
     input("\nRun the commands above, then press Enter...")
     for p in cfg["peers"]:
         print(f"{p['name']}: tunnel {'OK' if ping(vip(p['id'])) else 'NOT responding'}")
-        while not p["link"]:
+        while not (p["link"] or p.get("outbound")):
             link = ask(f"VLESS link for {p['name']}")
             try:
                 parse_vless(link, vip(p["id"]))
@@ -392,7 +516,7 @@ def choose(title, items):
 
 
 def ready(cfg):
-    return cfg.get("peers") and all(p["link"] for p in cfg["peers"])
+    return cfg.get("peers") and all(p.get("link") or p.get("outbound") for p in cfg["peers"])
 
 
 def add_locations(cfg):
@@ -448,6 +572,7 @@ def change_link(cfg):
     link = ask("New VLESS link")
     parse_vless(link, vip(p["id"]))
     p["link"] = link
+    p.pop("outbound", None)
     save(cfg)
     apply(cfg)
 
@@ -772,6 +897,7 @@ def web_action(name, d):
         p = next(p for p in cfg["peers"] if p["name"] == text("name"))
         parse_vless(text("link"), vip(p["id"]))
         p["link"] = text("link")
+        p.pop("outbound", None)
         return commit_xui(cfg, d)
     if name == "relay":
         rname = text("name").lower()
@@ -1048,8 +1174,11 @@ def submenu(title, entries):
 
 def entries_for(cfg):
     tools = [("Update script", lambda c: update()), ("Uninstall", uninstall)]
+    if cfg.get("pending"):
+        return [("Continue import", import_existing)] + tools
     if not cfg:
         return [("Set up this server as Iran", setup_iran),
+                ("Import the existing setup of this server", import_existing),
                 ("Copy setup from the first Iran server", lambda c: import_iran())] + tools
     tools = [("Restart tunnels", up)] + tools
     if cfg["role"] == "foreign":
