@@ -22,6 +22,7 @@ After installation run `gretun` to open the menu.
 ## Menu
 The top of the screen shows tunnel status and your locations.
 
+- **Mini App** - web panel (Persian / English). Start it to get the link and a new random password
 1. **Locations** - add, edit, remove
 2. **Relays** - add a relay, change its VLESS link, show install commands
 3. **Second Iran & switching** - export code, point the domain to this server
@@ -33,6 +34,7 @@ The top of the screen shows tunnel status and your locations.
 3. To switch traffic, use **Point domain to THIS server** on the server you want active.
 
 ## Notes
+- The mini app uses a self-signed certificate, so the browser shows a warning.
 - The export code contains your VLESS links. Keep it secret.
 - GRE is not encrypted. Use an encrypted VLESS link (Reality, TLS or VLESS Encryption).
 - A database backup is saved next to `x-ui.db` before each change.
