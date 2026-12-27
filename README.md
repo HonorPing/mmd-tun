@@ -34,10 +34,8 @@ In the mini app, give the SSH user and password when adding an outbound (or use 
 ## Speed test
 Measures download, upload and delay of every outbound through a temporary Xray (x-ui is not touched).
 
-## Existing hand-made setup
-**Manage my current setup as it is** reads your GRE tunnels and x-ui without changing anything. When you later add, edit or remove an inbound, only those ports change (removed inbounds are disabled, not deleted).
-
-Choose **Import the existing setup of this server**. It reads the tunnel inbounds, routing and VLESS outbounds from x-ui, builds new GRE tunnels next to the old ones, and switches x-ui only after they respond. Your inbounds are kept (name, traffic counters, limits); only their routing changes.
+## Existing hand-made tunnels
+Open the mini app and press **Convert**: give the SSH password of each foreign server. New tunnels are built and your inbounds (with their counters) are routed to them. Old tunnels are kept.
 
 ## Second Iran server
 1. On Iran 1 choose **Second Iran & switching** and run the printed commands on the relays.
