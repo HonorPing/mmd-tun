@@ -3,7 +3,7 @@
 import base64, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, time
 import urllib.parse, urllib.request
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -63,15 +63,22 @@ def decode(code):
     return json.loads(base64.urlsafe_b64decode(code.strip()))
 
 
-def ask(prompt, default=""):
-    v = input(f"{prompt}{f' [{default}]' if default else ''}: ").strip()
-    return v or default
+class Back(Exception):
+    """Empty answer: go back to the menu."""
+
+
+def ask(prompt, default="", optional=False):
+    v = input(f"{prompt}{f' [{default}]' if default else ''}: ").strip() or default
+    if not v and not optional:
+        raise Back
+    return v
 
 
 def ask_ip(prompt, optional=False):
     while True:
-        v = ask(prompt)
-        if optional and not v:
+        v = ask(prompt + (" (Enter to skip)" if optional else " (Enter = menu)"),
+                optional=optional)
+        if not v:
             return ""
         p = v.split(".")
         if len(p) == 4 and all(x.isdigit() and int(x) < 256 for x in p):
@@ -338,10 +345,10 @@ def setup_iran(cfg):
     if not cfg:
         cfg = {"role": "iran", "index": 1, "peers": [], "locations": [],
                "irans": [ask_ip("This Iran server public IP"),
-                         ask_ip("Second Iran IP (Enter to skip)", True)]}
-    print("\nForeign relays (GRE). Empty name to finish.")
+                         ask_ip("Second Iran IP", True)]}
+    print("\nForeign relays (GRE). One is enough; empty name to continue.")
     while True:
-        name = ask("Relay name, e.g. tr").lower()
+        name = ask("Relay name, e.g. tr", optional=True).lower()
         if not name:
             break
         if not re.fullmatch(r"[a-z0-9-]{1,12}", name) or any(p["name"] == name for p in cfg["peers"]):
@@ -362,6 +369,7 @@ def setup_iran(cfg):
             try:
                 parse_vless(link, vip(p["id"]))
                 p["link"] = link
+                save(cfg)
             except ValueError as e:
                 print(e)
     save(cfg)
@@ -374,7 +382,7 @@ def add_locations(cfg):
     names = [p["name"] for p in cfg["peers"]]
     print("\nLocations. Empty name to finish.")
     while True:
-        name = ask("Location name, e.g. germany").lower()
+        name = ask("Location name, e.g. germany", optional=True).lower()
         if not name:
             break
         addr = ask("Location public address")
@@ -396,7 +404,7 @@ def add_locations(cfg):
 
 
 def remove_location(cfg):
-    name = ask("Location name to remove")
+    name = ask("Location name to remove (Enter = menu)")
     left = [l for l in cfg.get("locations", []) if l["name"] != name]
     if len(left) == len(cfg.get("locations", [])):
         return print("Not found.")
@@ -545,6 +553,8 @@ def main():
                 print("Not configured.")
             elif choice in actions:
                 actions[choice](cfg)
+        except Back:
+            continue
         except (KeyboardInterrupt, EOFError):
             return print()
         except Exception as e:
