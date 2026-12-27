@@ -4,7 +4,7 @@ import base64, contextlib, hashlib, hmac, http.server, io, ipaddress, json, os, 
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "0.9.0"
+VERSION = "1.0.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -43,9 +43,10 @@ def must(*cmd):
 def load():
     try:
         with open(CONF) as f:
-            return json.load(f)
+            cfg = json.load(f)
     except FileNotFoundError:
         return {}
+    return read_setup(cfg) if cfg.get("mode") == "view" else cfg
 
 
 def save(cfg):
@@ -99,6 +100,8 @@ def link_ips(j, i):
 
 def tunnels(cfg):
     """(device, remote public ip, local tunnel ip, key, route)"""
+    if cfg.get("mode") == "view":  # hand-made tunnels are never touched
+        return []
     if cfg.get("role") == "iran":
         i = cfg["index"]
         return [(f"gt{p['id']}i{i}", p["ip"], link_ips(p["id"], i)[0],
@@ -472,6 +475,72 @@ def import_existing(cfg):
     print("Done. The old tunnels and outbounds were left in place for rollback.")
 
 
+# ---------- view a hand-made setup (read-only) ----------
+def target(p):
+    """Address to ping for a relay."""
+    return p.get("addr") or vip(p["id"])
+
+
+def read_setup(cfg):
+    """Fill relays and locations from the live GRE tunnels and x-ui. Changes nothing."""
+    peers, local = [], ""
+    addrs = sh("ip", "-4", "-o", "addr", "show").stdout
+    found = re.findall(r"^(\S+?): gre/ip\s+remote (\d\S*)\s+local (\S+)",
+                       sh("ip", "tunnel", "show").stdout, re.M)
+    for dev, remote, loc in found:
+        m = re.search(rf"\b{re.escape(dev)}\s+inet (\S+)", addrs)
+        if re.match(r"gt\d", dev) or not m:
+            continue
+        own = ipaddress.ip_interface(m.group(1))
+        other = next((str(h) for h in own.network.hosts() if h != own.ip), str(own.ip))
+        local = loc
+        peers.append({"id": len(peers) + 1, "ip": remote, "dev": dev, "addr": other,
+                      "name": short_name(dev.removeprefix("gre-"), [x["name"] for x in peers])})
+    locations = []
+    if os.path.exists(XUI_DB):
+        db = sqlite3.connect(f"file:{XUI_DB}?mode=ro", uri=True)
+        try:
+            t, _ = template(db)
+            rows = db.execute("SELECT tag, port, settings FROM inbounds WHERE enable "
+                              "AND protocol IN ('tunnel','dokodemo-door')").fetchall()
+        finally:
+            db.close()
+        outs = {o.get("tag"): o for o in t.get("outbounds", []) if o.get("protocol") == "vless"}
+        route = {}
+        for rule in t.get("routing", {}).get("rules", []):
+            for tag in rule.get("inboundTag") or []:
+                route.setdefault(tag, rule.get("outboundTag"))
+        names = gre_names()
+        for tag, port, raw in rows:
+            st, o, via = json.loads(raw), outs.get(route.get(tag)), "direct"
+            address = st.get("rewriteAddress") or st.get("address") or "?"
+            if o:
+                server = o["settings"]["vnext"][0] if o["settings"].get("vnext") else o["settings"]
+                gre = gre_of(server["address"])
+                via = next((p["name"] for p in peers if gre and p["dev"] == gre[0]), "direct")
+            loc = next((l for l in locations if l["address"] == address and l["via"] == via), None)
+            if not loc:
+                loc = {"name": short_name(names.get(address, "srv" + address.split(".")[-1]),
+                                          [l["name"] for l in locations]),
+                       "address": address, "ports": [], "via": via}
+                locations.append(loc)
+            loc["ports"].append(port)
+    return dict(cfg, peers=peers, locations=locations,
+                irans=cfg.get("irans") or [local, ""])
+
+
+def view_existing(cfg):
+    for dev, *_ in tunnels(cfg) if cfg else []:  # unused tunnels from an unfinished import
+        sh("ip", "link", "del", dev)
+    new = read_setup({"role": "iran", "mode": "view", "index": 1})
+    if not new["peers"]:
+        return print("No GRE tunnel found on this server.")
+    if not new["irans"][0]:
+        return print("Could not detect this server's IP.")
+    install(new)
+    print("Done. Nothing was changed in x-ui or in your tunnels.")
+
+
 # ---------- menu actions ----------
 def join_commands(cfg):
     for p in cfg["peers"]:
@@ -628,7 +697,7 @@ def status(cfg):
         return
     print(f"Iran server #{cfg['index']}")
     for p in cfg["peers"]:
-        print(f"  {p['name']:8} {p['ip']:16} {'UP' if ping(vip(p['id'])) else 'DOWN'}")
+        print(f"  {p['name']:8} {p['ip']:16} {'UP' if ping(target(p)) else 'DOWN'}")
     for l in cfg["locations"]:
         print(f"  {l['name']:8} {l['address']:16} via {l['via']}  ports {l['ports']}")
     print("x-ui:", sh("systemctl", "is-active", "x-ui").stdout.strip())
@@ -697,7 +766,7 @@ def update():
 def uninstall(cfg):
     if ask("Remove tunnels and gretun settings? (y/n)", "n") != "y":
         return
-    if cfg.get("role") == "iran" and os.path.exists(XUI_DB):
+    if cfg.get("role") == "iran" and cfg.get("mode") != "view" and os.path.exists(XUI_DB):
         apply(dict(cfg, peers=[], locations=[]))
     for t in tunnels(cfg) if cfg else []:
         sh("ip", "link", "del", t[0])
@@ -827,7 +896,7 @@ const addBtn=(label,fn)=>`<button class="pri w" onclick="${fn}">+ ${t(label)}</b
 const pages={
 home:()=>`${xuiCard()}<div class="card"><div class="speed">${[["down","--ac",0],["upl","--up",1]].map(([k,c,i])=>`<div><small><i style="background:var(${c})"></i>${t(k)}</small><b>${size(rate[i])}/s</b></div>`).join("")}</div>${chart()}
 <div class="res">${["cpu","mem","disk"].map(k=>`<small>${t(k)} <span class="ltr">${S.metrics[k]}%</span></small>`).join("")}</div></div>
-<h3>${t("map")}</h3><div class="root">${t("ir")} ${S.index}<span class="ltr">${esc(S.ip)}</span></div><div class="tree">${S.peers.map(p=>{const ls=S.locations.filter(l=>l.via==p.name);
+<h3>${t("map")}</h3><div class="root">${t("ir")} ${S.index}<span class="ltr">${esc(S.ip)}</span></div><div class="tree">${S.peers.concat(S.locations.some(l=>l.via=="direct")?[{name:"direct",up:true,ms:null}]:[]).map(p=>{const ls=S.locations.filter(l=>l.via==p.name);
 return `<div class="branch ${p.up?"":"off"}"><span class="wire"></span><div class="card"><div class="row"><h2>${esc(p.name)}</h2><span>${p.ms==null?"":`<small class="ltr">${Math.round(p.ms)} ms</small> `}${pill(p.up)}</span></div>
 ${ls.map(l=>`<div class="dest">${icon("locs")}<div class="grow"><b>${esc(l.name)}</b><br><small class="ltr">${esc(l.address)}</small></div><div>${chips(l.ports)}</div></div>`).join("")||`<div class="dest"><small>${t("nodest")}</small></div>`}</div></div>`}).join("")}</div>`,
 locs:()=>`<p>${t("h_locs")}</p>${S.locations.map((l,i)=>`<div class="card row"><div class="grow"><h2>${esc(l.name)} <small>${esc(l.via)}</small></h2><small class="ltr">${esc(l.address)}</small><div>${chips(l.ports)}</div></div>
@@ -838,12 +907,12 @@ relays:()=>`<p>${t("h_relays")}</p>${S.peers.map((p,i)=>`<div class="card"><div 
 iran:()=>`<div class="card"><h2>${t("s1")}</h2><p>${t("h_s1")}</p>${field("oi","otherip","text",S.other)}<button class="pri w" onclick="run(this,'iran2',{ip:val('oi')},'oe')">${t("export")}</button>${output("oe")}</div>
 <div class="card"><h2>${t("s2")}</h2><p>${t("h_s2")}</p>${field("dt","token","password")}${field("dz","zone")}${field("dn","record")}<button class="pri w" onclick="dns()">${t("switch")}</button></div>`,
 tools:()=>`${xuiCard()}${S.xui.installed?`<div class="card"><div class="row"><h2>x-ui</h2><span class="pill ${S.xui.active?"ok":"bad"}">${t(S.xui.active?"run":"stop")}</span></div>
-${S.xui.creds?`<p>${t("creds")}</p><pre id="cr">${esc(S.xui.creds)}</pre><button class="w" onclick="copy('cr')">${t("copy")}</button>`:""}<button class="w" onclick="confirmRun('apply','applyq')">${t("apply")}</button></div>`:""}
-<div class="card"><button class="w" style="margin:0" onclick="confirmRun('restart','restartq')">${t("restart")}</button><button class="w" onclick="setTheme()">${t("theme")}</button><button class="w bad" onclick="run(this,'logout')">${t("logout")}</button></div>`};
+${S.xui.creds?`<p>${t("creds")}</p><pre id="cr">${esc(S.xui.creds)}</pre><button class="w" onclick="copy('cr')">${t("copy")}</button>`:""}${S.view?"":`<button class="w" onclick="confirmRun('apply','applyq')">${t("apply")}</button>`}</div>`:""}
+<div class="card">${S.view?"":`<button class="w" style="margin:0" onclick="confirmRun('restart','restartq')">${t("restart")}</button>`}<button class="w" onclick="setTheme()">${t("theme")}</button><button class="w bad" onclick="run(this,'logout')">${t("logout")}</button></div>`};
 function draw(){const h=document.documentElement;h.lang=lang;h.dir=lang=="fa"?"rtl":"ltr";h.dataset.t=theme;
 const top=`<header><div class="row"><h1>gretun</h1>${S?`<small class="ltr">v${esc(S.version)}</small>`:""}</div><button onclick="setLang()">${lang=="fa"?"English":"فارسی"}</button></header>`;
 if(!S){$("app").innerHTML=top+`<div class="card" style="max-width:380px;margin:60px auto">${field("pw","pass","password")}<button class="pri w" onclick="login()">${t("login")}</button></div>`;$("pw").onkeydown=e=>{if(e.key=="Enter")login()};return}
-$("app").innerHTML=top+pages[tab]()+`<nav>${["home","locs","relays","iran","tools"].map(k=>`<button class="${tab==k?"on":""}" onclick="go('${k}')">${icon(k)}${t(k)}</button>`).join("")}</nav>`}
+$("app").innerHTML=top+pages[tab]()+`<nav>${(S.view?["home","tools"]:["home","locs","relays","iran","tools"]).map(k=>`<button class="${tab==k?"on":""}" onclick="go('${k}')">${icon(k)}${t(k)}</button>`).join("")}</nav>`}
 async function login(){try{await api("login",{password:val("pw")});await load()}catch(e){toast(e.message,true)}}
 setInterval(async()=>{if(S&&tab=="home"&&!document.hidden&&S.xui.installed){try{S=await api("state");sample();if(tab=="home")draw()}catch(e){}}},3000);
 load();</script></body></html>"""
@@ -881,10 +950,12 @@ def web_action(name, d):
     cfg = load()
     if cfg.get("role") != "iran":
         raise ValueError("Set up this server from the terminal first")
+    if cfg.get("mode") == "view" and name not in ("state", "dns", "xui_log"):
+        raise ValueError("View mode: change tunnels and routing by hand")
     text = lambda k: str(d.get(k, "")).strip()
     relays = [p["name"] for p in cfg["peers"]]
     if name == "state":
-        return {"index": cfg["index"], "ip": cfg["irans"][cfg["index"] - 1],
+        return {"view": cfg.get("mode") == "view", "index": cfg["index"], "ip": cfg["irans"][cfg["index"] - 1],
                 "xui": xui_state(cfg), "other": cfg["irans"][2 - cfg["index"]],
                 "version": VERSION, "metrics": metrics(), "time": time.time(),
                 "peers": [{"name": p["name"], "ip": p["ip"], **relay_stats(cfg, p)}
@@ -1029,12 +1100,13 @@ def metrics():
 
 def relay_stats(cfg, p):
     """ping time (ms, None when down) and traffic counters of the GRE device"""
-    out = sh("ping", "-c", "1", "-W", "1", vip(p["id"]))
+    out = sh("ping", "-c", "1", "-W", "1", *(["-I", p["dev"]] if p.get("dev") else []), target(p))
     m = re.search(r"time=([\d.]+)", out.stdout)
     st = {"ms": float(m.group(1)) if m else None, "up": out.returncode == 0, "rx": 0, "tx": 0}
     for key in ("rx", "tx"):
+        dev = p.get("dev") or f"gt{p['id']}i{cfg['index']}"
         try:
-            with open(f"/sys/class/net/gt{p['id']}i{cfg['index']}/statistics/{key}_bytes") as f:
+            with open(f"/sys/class/net/{dev}/statistics/{key}_bytes") as f:
                 st[key] = int(f.read())
         except OSError:
             pass
@@ -1184,7 +1256,7 @@ def header(cfg):
         return
     print(f"Role: Iran #{cfg['index']}   x-ui: {sh('systemctl', 'is-active', 'x-ui').stdout.strip()}")
     for p in cfg["peers"]:
-        print(f"  relay {p['name']:10} {p['ip']:16} {dot(quick(vip(p['id'])))}")
+        print(f"  relay {p['name']:10} {p['ip']:16} {dot(quick(target(p)))}")
     for l in cfg["locations"]:
         print("  " + describe(l))
 
@@ -1197,10 +1269,15 @@ def submenu(title, entries):
 
 def entries_for(cfg):
     tools = [("Update script", lambda c: update()), ("Uninstall", uninstall)]
+    view = ("Use my current setup as it is (changes nothing)", view_existing)
     if cfg.get("pending"):
-        return [("Continue import", import_existing)] + tools
+        return [view, ("Continue import (new gretun tunnels)", import_existing)] + tools
+    if cfg.get("mode") == "view":
+        return [("Mini App (web panel)", lambda c: submenu("Mini App", [
+                    ("Start / get link and new password", web_start), ("Stop", web_stop)])),
+                ("Point domain to THIS server", switch_dns)] + tools
     if not cfg:
-        return [("Set up this server as Iran", setup_iran),
+        return [view, ("Set up this server as Iran", setup_iran),
                 ("Import the existing setup of this server", import_existing),
                 ("Copy setup from the first Iran server", lambda c: import_iran())] + tools
     tools = [("Restart tunnels", up)] + tools
