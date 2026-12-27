@@ -15,7 +15,7 @@ user -> domain -> Iran (x-ui tunnel inbound) -> VLESS over GRE -> relay -> locat
 ```bash
 curl -Ls https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py -o gretun.py && python3 gretun.py
 ```
-Choose **Set up this server as Iran**, enter the Iran and relay IPs, run the printed command on each relay, then paste your VLESS links and add locations.
+Choose **Set up this server as Iran**, enter the Iran and relay IPs, run the printed command on each relay, then paste your VLESS links and add inbounds.
 
 After installation run `gretun` to open the menu.
 
@@ -23,13 +23,13 @@ After installation run `gretun` to open the menu.
 The top of the screen shows tunnel status and your locations.
 
 - **Mini App** - web panel (Persian / English). Start it to get the link and a new random password
-1. **Locations** - add, edit, remove
-2. **Relays** - add a relay, change its VLESS link, show install commands
+1. **Inbounds** - add, edit, remove
+2. **Outbounds** - add a relay, change its VLESS link, show install commands
 3. **Second Iran & switching** - export code, point the domain to this server
 4. **Tools** - restart tunnels, update, uninstall
 
 ## Existing hand-made setup
-**Manage my current setup as it is** reads your GRE tunnels and x-ui without changing anything. When you later add, edit or remove a location, only those ports change (removed inbounds are disabled, not deleted).
+**Manage my current setup as it is** reads your GRE tunnels and x-ui without changing anything. When you later add, edit or remove an inbound, only those ports change (removed inbounds are disabled, not deleted).
 
 Choose **Import the existing setup of this server**. It reads the tunnel inbounds, routing and VLESS outbounds from x-ui, builds new GRE tunnels next to the old ones, and switches x-ui only after they respond. Your inbounds are kept (name, traffic counters, limits); only their routing changes.
 

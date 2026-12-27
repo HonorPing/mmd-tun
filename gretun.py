@@ -4,7 +4,7 @@ import base64, contextlib, hashlib, hmac, http.server, io, ipaddress, json, os, 
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -544,7 +544,7 @@ def relay_outbound(t, peer):
             and (gre_of(server_of(o)["address"]) or [None])[0] == peer["dev"]]
     tags.sort(key=lambda x: x not in used)
     if not tags:
-        raise ValueError(f"Relay {peer['name']} has no VLESS outbound yet. Add its link first.")
+        raise ValueError(f"Outbound {peer['name']} has no VLESS link yet. Add its link first.")
     return tags[0]
 
 
@@ -699,15 +699,15 @@ def setup_iran(cfg):
         cfg = {"role": "iran", "index": 1, "peers": [], "locations": [],
                "irans": [ask_ip("This Iran server public IP"),
                          ask_ip("Second Iran IP", True)]}
-    print("\nForeign relays (GRE). One is enough; empty name to continue.")
+    print("\nOutbounds (foreign servers over GRE). One is enough; empty name to continue.")
     while True:
-        name = ask("Relay name, e.g. tr", optional=True).lower()
+        name = ask("Outbound name, e.g. tr", optional=True).lower()
         if not name:
             break
         if not re.fullmatch(r"[a-z0-9-]{1,12}", name) or any(p["name"] == name for p in cfg["peers"]):
             print("Invalid or duplicate name.")
             continue
-        ip = ask_ip("Relay public IP")
+        ip = ask_ip("Foreign server public IP")
         j = max([p["id"] for p in cfg["peers"]], default=0) + 1
         cfg["peers"].append({"id": j, "name": name, "ip": ip, "link": ""})
     if not cfg["peers"]:
@@ -749,16 +749,16 @@ def ready(cfg):
 
 def add_locations(cfg):
     if not ready(cfg):
-        return print("Finish the setup first (Relays -> Add relay).")
+        return print("Finish the setup first (Outbounds -> Add outbound).")
     names = [p["name"] for p in cfg["peers"]]
     changed = False
-    print("\nAdd a location. Empty name when you are done.")
+    print("\nAdd an inbound. Empty name when you are done.")
     while True:
-        name = ask("Name, e.g. germany", optional=True).lower()
+        name = ask("Inbound name, e.g. germany", optional=True).lower()
         if not name:
             break
         old = next((l for l in cfg["locations"] if l["name"] == name), {})
-        addr = ask("Server address", old.get("address", ""), True)
+        addr = ask("Target address", old.get("address", ""), True)
         try:
             ports = [int(x) for x in ask(
                 "Ports, comma separated", ",".join(map(str, old.get("ports", []))), True).split(",")]
@@ -767,7 +767,7 @@ def add_locations(cfg):
             continue
         via = names[0]
         if len(names) > 1:
-            via = names[choose("Through which relay?", names)]
+            via = names[choose("Route to which outbound?", names)]
         used = {p for l in cfg["locations"] if l["name"] != name for p in l["ports"]}
         if not addr or used & set(ports) or len(set(ports)) != len(ports) \
                 or not all(0 < p < 65536 for p in ports):
@@ -787,8 +787,8 @@ def describe(l):
 
 def remove_location(cfg):
     if not cfg["locations"]:
-        return print("No locations yet.")
-    n = choose("Remove which location?", [describe(l) for l in cfg["locations"]])
+        return print("No inbounds yet.")
+    n = choose("Remove which inbound?", [describe(l) for l in cfg["locations"]])
     if ask(f"Remove {cfg['locations'][n]['name']}? (y/n)", "n") == "y":
         del cfg["locations"][n]
         save(cfg)
@@ -968,21 +968,21 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-all;back
 #toast{position:fixed;top:12px;left:12px;right:12px;max-width:480px;margin:auto;background:var(--tx);color:var(--bg);border-radius:14px;padding:11px 16px;z-index:9;white-space:pre-line}#toast:empty{display:none}#toast.err{background:var(--bad);color:#fff}
 .empty{text-align:center;padding:30px 16px}
 </style></head><body><main id="app"></main><div id="veil" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div><div id="toast" role="status"></div><script>
-const T={fa:{pass:"رمز عبور",login:"ورود",logout:"خروج",home:"نقشه",locs:"لوکیشن‌ها",relays:"واسطه‌ها",iran:"ایران دوم",tools:"تنظیمات",
-down:"دریافت",upl:"ارسال",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",ir:"ایران",map:"مسیر ترافیک",on:"وصل",off:"قطع",nodest:"لوکیشنی از این واسطه رد نمی‌شود",
-add:"افزودن لوکیشن",editing:"ویرایش لوکیشن",name:"نام (انگلیسی)",addr:"آدرس سرور مقصد",ports:"پورت‌ها، با کاما",via:"از کدام واسطه",save:"ذخیره",del:"حذف",edit:"ویرایش",cancel:"انصراف",yes:"بله، انجام بده",
-h_locs:"مقصد نهایی کاربر، مثلاً آلمان. هر پورت به یک مقصد می‌رود.",none:"هنوز لوکیشنی ندارید. اولین مقصد را اضافه کنید.",
-h_relays:"سرور خارجی که تانل GRE مستقیم به آن وصل است.",addrelay:"افزودن واسطه",ip:"IP عمومی سرور",link:"لینک VLESS این سرور (از پنل اصلی)",chlink:"تغییر لینک",cmds:"دستور نصب",h_cmds:"هر دستور را روی همان سرور خارج اجرا کنید.",ping:"پینگ",total:"مصرف",
-s1:"۱. آماده کردن ایران دوم",h_s1:"دستورها را روی واسطه‌ها و کد را روی ایران دوم (Copy setup) وارد کنید. کد محرمانه است.",otherip:"IP ایران دیگر",export:"ساخت کد",
+const T={fa:{pass:"رمز عبور",login:"ورود",logout:"خروج",home:"نقشه",locs:"اینباندها",relays:"اوتباندها",iran:"ایران دوم",tools:"تنظیمات",
+down:"دریافت",upl:"ارسال",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",ir:"ایران",map:"مسیر ترافیک",on:"وصل",off:"قطع",nodest:"اینباندی به این اوتباند روت نشده",
+add:"افزودن اینباند",editing:"ویرایش اینباند",name:"نام (انگلیسی)",addr:"آدرس تارگت",ports:"پورت‌ها، با کاما",via:"اوتباند",save:"ذخیره",del:"حذف",edit:"ویرایش",cancel:"انصراف",yes:"بله، انجام بده",
+h_locs:"اینباند تانل روی ایران: پورت‌ها، آدرس تارگت و اوتباندی که به آن روت می‌شود.",none:"هنوز اینباندی ندارید. اولین اینباند را اضافه کنید.",
+h_relays:"هر اوتباند از تانل GRE به یک سرور خارج وصل می‌شود.",addrelay:"افزودن اوتباند",ip:"IP عمومی سرور",link:"لینک VLESS این سرور (از پنل اصلی)",chlink:"تغییر لینک",cmds:"دستور نصب",h_cmds:"هر دستور را روی همان سرور خارج اجرا کنید.",ping:"پینگ",total:"مصرف",
+s1:"۱. آماده کردن ایران دوم",h_s1:"دستورها را روی سرورهای خارج و کد را روی ایران دوم (Copy setup) وارد کنید. کد محرمانه است.",otherip:"IP ایران دیگر",export:"ساخت کد",
 s2:"۲. انتقال کاربرها به این سرور",h_s2:"رکورد دامنه به IP همین سرور تغییر می‌کند. اگر قبلاً ذخیره شده، خالی بگذارید.",token:"توکن کلادفلر",zone:"دامنه اصلی",record:"رکورد کامل",switch:"انتقال به این سرور",
 restart:"راه‌اندازی مجدد تانل‌ها",run:"روشن",stop:"خاموش",missing:"x-ui روی این سرور نصب نیست و تانل بدون آن کار نمی‌کند.",install:"نصب x-ui",installing:"در حال نصب… چند دقیقه طول می‌کشد.",failed:"نصب ناموفق بود. گزارش را ببینید.",creds:"ورود به پنل x-ui",apply:"اعمال تنظیمات روی x-ui",
 theme:"تم روشن / تیره",copy:"کپی",copied:"کپی شد",ok:"انجام شد",wait:"در حال انجام…",clash:"این پورت‌ها اینباند دیگری دارند. غیرفعال شوند؟",restartq:"تانل‌ها چند ثانیه قطع می‌شوند.",applyq:"x-ui ری‌استارت می‌شود و کاربرها چند ثانیه قطع می‌شوند."},
-en:{pass:"Password",login:"Sign in",logout:"Sign out",home:"Map",locs:"Locations",relays:"Relays",iran:"Second Iran",tools:"Settings",
-down:"Received",upl:"Sent",cpu:"CPU",mem:"Memory",disk:"Disk",ir:"Iran",map:"Traffic paths",on:"Up",off:"Down",nodest:"No location goes through this relay",
-add:"Add location",editing:"Edit location",name:"Name",addr:"Destination server address",ports:"Ports, comma separated",via:"Through relay",save:"Save",del:"Delete",edit:"Edit",cancel:"Cancel",yes:"Yes, do it",
-h_locs:"Where the user exits, e.g. Germany. Each port goes to one destination.",none:"No locations yet. Add your first destination.",
-h_relays:"Foreign servers with a direct GRE tunnel.",addrelay:"Add relay",ip:"Server public IP",link:"VLESS link of this server (from main panel)",chlink:"Change link",cmds:"Install commands",h_cmds:"Run each command on that foreign server.",ping:"Ping",total:"Usage",
-s1:"1. Prepare the second Iran",h_s1:"Run the commands on the relays, then paste the code on the second Iran (Copy setup). The code is secret.",otherip:"Other Iran IP",export:"Make code",
+en:{pass:"Password",login:"Sign in",logout:"Sign out",home:"Map",locs:"Inbounds",relays:"Outbounds",iran:"Second Iran",tools:"Settings",
+down:"Received",upl:"Sent",cpu:"CPU",mem:"Memory",disk:"Disk",ir:"Iran",map:"Traffic paths",on:"Up",off:"Down",nodest:"No inbound is routed to this outbound",
+add:"Add inbound",editing:"Edit inbound",name:"Name",addr:"Target address",ports:"Ports, comma separated",via:"Outbound",save:"Save",del:"Delete",edit:"Edit",cancel:"Cancel",yes:"Yes, do it",
+h_locs:"Tunnel inbounds on Iran: ports, target address and the outbound they route to.",none:"No inbounds yet. Add your first one.",
+h_relays:"Each outbound reaches a foreign server over a GRE tunnel.",addrelay:"Add outbound",ip:"Server public IP",link:"VLESS link of this server (from main panel)",chlink:"Change link",cmds:"Install commands",h_cmds:"Run each command on that foreign server.",ping:"Ping",total:"Usage",
+s1:"1. Prepare the second Iran",h_s1:"Run the commands on the foreign servers, then paste the code on the second Iran (Copy setup). The code is secret.",otherip:"Other Iran IP",export:"Make code",
 s2:"2. Move users to this server",h_s2:"Points the DNS record to this server. Leave empty if already saved.",token:"Cloudflare token",zone:"Zone",record:"Full record",switch:"Switch to this server",
 restart:"Restart tunnels",run:"Running",stop:"Stopped",missing:"x-ui is not installed and the tunnel needs it.",install:"Install x-ui",installing:"Installing… this takes a few minutes.",failed:"Install failed. See the log.",creds:"x-ui panel sign-in",apply:"Apply settings to x-ui",
 theme:"Light / dark theme",copy:"Copy",copied:"Copied",ok:"Done",wait:"Working…",clash:"Other inbounds use these ports. Disable them?",restartq:"Tunnels drop for a few seconds.",applyq:"x-ui restarts and users drop for a few seconds."}};
@@ -1398,7 +1398,7 @@ def header(cfg):
         return
     print(f"Role: Iran #{cfg['index']}   x-ui: {sh('systemctl', 'is-active', 'x-ui').stdout.strip()}")
     for p in cfg["peers"]:
-        print(f"  relay {p['name']:10} {p['ip']:16} {dot(quick(target(p)))}")
+        print(f"  out {p['name']:10} {p['ip']:16} {dot(quick(target(p)))}")
     for l in cfg["locations"]:
         print("  " + describe(l))
 
@@ -1415,9 +1415,9 @@ def entries_for(cfg):
     if cfg.get("pending"):
         return [view, ("Continue import (new gretun tunnels)", import_existing)] + tools
     if cfg.get("mode") == "view":
-        return [("Locations", lambda c: submenu("Locations", [
+        return [("Inbounds", lambda c: submenu("Inbounds", [
                     ("Add or edit", add_locations), ("Remove", remove_location)])),
-                ("Add a VLESS link to a relay", change_link),
+                ("Add a VLESS link to an outbound", change_link),
                 ("Mini App (web panel)", lambda c: submenu("Mini App", [
                     ("Start / get link and new password", web_start), ("Stop", web_stop)])),
                 ("Point domain to THIS server", switch_dns)] + tools
@@ -1429,14 +1429,14 @@ def entries_for(cfg):
     if cfg["role"] == "foreign":
         return tools
     locations = [("Add or edit", add_locations), ("Remove", remove_location)]
-    relays = [("Add relay / finish setup", setup_iran), ("Change VLESS link", change_link),
+    relays = [("Add outbound / finish setup", setup_iran), ("Change VLESS link", change_link),
               ("Show install commands", join_commands)]
     backup = [("Add second Iran / show its code", second_iran),
               ("Point domain to THIS server", switch_dns)]
     app = [("Start / get link and new password", web_start), ("Stop", web_stop)]
     return [("Mini App (web panel)", lambda c: submenu("Mini App", app)),
-            ("Locations", lambda c: submenu("Locations", locations)),
-            ("Relays", lambda c: submenu("Relays", relays)),
+            ("Inbounds", lambda c: submenu("Inbounds", locations)),
+            ("Outbounds", lambda c: submenu("Outbounds", relays)),
             ("Second Iran & switching", lambda c: submenu("Second Iran", backup)),
             ("Tools", lambda c: submenu("Tools", tools))]
 
