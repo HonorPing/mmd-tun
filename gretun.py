@@ -4,7 +4,7 @@ import base64, contextlib, hashlib, hmac, http.server, io, ipaddress, json, os, 
 import secrets, shutil, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -563,30 +563,36 @@ WantedBy=multi-user.target
 
 PAGE = r"""<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>gretun</title><style>
-:root{--bg:#f3f5f9;--card:#fff;--fg:#151c28;--mut:#667085;--line:#e4e7ee;--acc:#3457d5;--soft:#eaefff;--ok:#12894a;--bad:#d32f2f}
-@media(prefers-color-scheme:dark){:root{--bg:#0d1117;--card:#161c26;--fg:#e9edf5;--mut:#93a0b5;--line:#273040;--acc:#6b8aff;--soft:#1d2742;--ok:#3ecf7e;--bad:#ff6b6b}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.7 Vazirmatn,Tahoma,system-ui,sans-serif}
-main{max-width:560px;margin:auto;padding:14px 14px 96px}.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:12px}
-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}h1{font-size:20px;margin:6px 0 0}h2{font-size:15px;margin:0 0 6px}
-p{margin:0 0 12px;color:var(--mut);font-size:13px}label{display:block;margin-top:10px;font-weight:600;font-size:13px}small{color:var(--mut)}
-input,select{width:100%;padding:11px;margin-top:4px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font:inherit;direction:ltr}
-button{padding:9px 14px;border:0;border-radius:10px;background:var(--acc);color:#fff;font:inherit;cursor:pointer}button:disabled{opacity:.5}
-button.w{width:100%;margin-top:12px}button.g{background:var(--soft);color:var(--acc)}button.d{background:transparent;color:var(--bad);border:1px solid var(--line)}
-.head{display:flex;justify-content:space-between;align-items:center;gap:8px}.badge{font-size:12px;font-weight:700;padding:2px 10px;border-radius:99px;border:1px solid currentColor}
-.up{color:var(--ok)}.down{color:var(--bad)}.flow{display:flex;align-items:stretch;gap:4px;margin-top:10px;text-align:center}
-.node{flex:1;min-width:0;background:var(--soft);border-radius:10px;padding:6px 2px}.node small{display:block;font-size:11px}.node b{display:block;font-size:12px;overflow-wrap:anywhere}
-.arr{align-self:center;color:var(--mut)}pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-all;background:var(--bg);padding:10px;border-radius:10px;font-size:11px;max-height:240px;overflow:auto}
-pre:empty{display:none}nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
-nav button{flex:1;background:none;color:var(--mut);border-radius:0;padding:8px 0;font-size:11px}nav button i{display:block;font-style:normal;font-size:19px}nav button.on{color:var(--acc);font-weight:700}
-#msg{position:fixed;left:14px;right:14px;bottom:80px;max-width:530px;margin:auto;background:var(--fg);color:var(--bg);border-radius:12px;padding:10px 14px;white-space:pre-line;z-index:3}#msg:empty{display:none}
-</style></head><body><main id="app"></main><div id="msg"></div><nav id="nav"></nav><script>
+:root{--bg:#141415;--s1:#19191b;--s2:#222225;--ln:rgba(255,255,255,.09);--ln2:rgba(255,255,255,.16);--tx:#ededed;--mu:#9d9da3;--ac:#7c8cff;--ok:#4cc38a;--bad:#e5484d;--field:#0f0f10;color-scheme:dark}
+:root[data-t=light]{--bg:#fafafa;--s1:#fff;--s2:#f2f2f3;--ln:rgba(0,0,0,.09);--ln2:rgba(0,0,0,.17);--tx:#171717;--mu:#636368;--ac:#4353d6;--ok:#15803d;--bad:#dc2626;--field:#fff;color-scheme:light}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.7 Vazirmatn,system-ui,Tahoma,sans-serif}
+main,nav{max-width:920px;margin:auto}main{padding:12px 14px 40px}header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0 12px}
+.brand{display:flex;align-items:center;gap:8px;direction:ltr}h1{font-size:17px;font-weight:600;margin:0}.ver{font-size:11px;color:var(--mu);border:1px solid var(--ln2);border-radius:6px;padding:0 6px}
+nav{display:flex;gap:4px;padding:4px;margin-bottom:12px;background:var(--s1);border:1px solid var(--ln);border-radius:14px;position:sticky;top:6px;z-index:2}
+nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;background:none;border:0;color:var(--mu);padding:7px 2px;border-radius:10px;font-size:11px}nav button.on{background:var(--s2);color:var(--tx)}
+svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px;align-items:start}
+.card{background:var(--s1);border:1px solid var(--ln);border-radius:14px;padding:16px;min-width:0}
+.strip{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}.stat{background:var(--s1);border:1px solid var(--ln);border-radius:12px;padding:10px 12px}
+.stat span{display:flex;justify-content:space-between;color:var(--mu);font-size:12px}.stat b{font-weight:600;color:var(--tx)}
+.bar{height:4px;background:var(--s2);border-radius:9px;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ac)}
+h2{font-size:14px;font-weight:600;margin:0 0 6px}p{margin:0 0 12px;color:var(--mu);font-size:13px}label{display:block;margin-top:10px;font-size:12px;color:var(--mu)}small{color:var(--mu)}
+input,select{width:100%;padding:10px 11px;margin-top:4px;border:1px solid var(--ln2);border-radius:9px;background:var(--field);color:var(--tx);font:inherit;direction:ltr}input:focus,select:focus{outline:2px solid var(--ac);outline-offset:-1px}
+button{padding:8px 13px;border:1px solid var(--tx);border-radius:9px;background:var(--tx);color:var(--bg);font:inherit;cursor:pointer}button:disabled{opacity:.5}
+button.w{width:100%;margin-top:12px}button.g{background:transparent;color:var(--tx);border-color:var(--ln2)}button.d{background:transparent;color:var(--bad);border-color:var(--ln2)}button.ic{padding:6px 9px;line-height:0}
+.head{display:flex;justify-content:space-between;align-items:center;gap:8px}.badge{display:inline-flex;align-items:center;gap:6px;font-size:12px}.badge:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.up{color:var(--ok)}.down{color:var(--bad)}.nums{display:grid;grid-template-columns:repeat(3,1fr);margin-top:12px;border-top:1px solid var(--ln);padding-top:10px}.nums small{display:block;font-size:11px}.nums b{display:block;direction:ltr;font-weight:600}[dir=rtl] .nums b{text-align:right}
+.flow{display:flex;gap:4px;margin-top:12px;text-align:center}.node{flex:1;min-width:0;background:var(--s2);border-radius:9px;padding:6px 2px}.node small{display:block;font-size:11px}.node b{display:block;font-size:12px;font-weight:600;overflow-wrap:anywhere}.arr{align-self:center;color:var(--mu)}
+pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-all;background:var(--field);border:1px solid var(--ln);padding:10px;border-radius:9px;font-size:11px;max-height:240px;overflow:auto}pre:empty{display:none}
+#msg{position:fixed;left:14px;right:14px;bottom:16px;max-width:520px;margin:auto;background:var(--s2);border:1px solid var(--ln2);border-radius:12px;padding:10px 14px;white-space:pre-line;z-index:3}#msg:empty{display:none}
+</style></head><body><main id="app"></main><div id="msg"></div><script>
 const T={fa:{pass:"رمز عبور",login:"ورود",logout:"خروج از مینی اپ",home:"وضعیت",locs:"لوکیشن‌ها",relays:"واسطه‌ها",iran:"ایران دوم",tools:"تنظیمات",
 h_home:"مسیر هر لوکیشن از کاربر تا مقصد. سبز یعنی تانل وصل است.",h_locs:"لوکیشن = مقصد نهایی کاربر (مثلاً آلمان). هر پورت به یک مقصد می‌رود.",
 h_relays:"واسطه = سرور خارجی که تانل GRE مستقیم به آن وصل است (مثلاً ترکیه یا هلند).",h_iran:"سرور ایران پشتیبان و انتقال کاربرها به آن.",h_tools:"x-ui، تانل‌ها و زبان.",
 up:"وصل",down:"قطع",user:"کاربر",ir:"ایران",relay:"واسطه",dest:"مقصد",port:"پورت",none:"هنوز لوکیشنی اضافه نشده.",
 add:"افزودن لوکیشن",editing:"ویرایش لوکیشن",name:"نام (انگلیسی)",addr:"آدرس سرور مقصد",ports:"پورت‌ها، با کاما",via:"از کدام واسطه",save:"ذخیره",del:"حذف",edit:"ویرایش",
 addrelay:"افزودن واسطه",ip:"IP عمومی سرور",link:"لینک VLESS این سرور (از پنل اصلی)",chlink:"تغییر لینک VLESS",which:"کدام واسطه",
-cmds:"دستور نصب روی واسطه‌ها",h_cmds:"بعد از افزودن واسطه، دستور آن را روی همان سرور خارج اجرا کنید.",show:"نمایش دستورها",
+cpu:"پردازنده",mem:"حافظه",disk:"دیسک",ping:"پینگ",dl:"دریافت",ul:"ارسال",cmds:"دستور نصب روی واسطه‌ها",h_cmds:"بعد از افزودن واسطه، دستور آن را روی همان سرور خارج اجرا کنید.",show:"نمایش دستورها",
 s1:"۱. ساخت کد برای ایران دوم",h_s1:"دستورهای نمایش داده‌شده را روی واسطه‌ها و کد را روی ایران دوم (گزینه Copy setup) وارد کنید. کد محرمانه است.",otherip:"IP ایران دیگر",export:"ساخت کد",
 s2:"۲. انتقال کاربرها به این سرور",h_s2:"رکورد دامنه در کلادفلر به IP همین سرور تغییر می‌کند. اگر قبلاً ذخیره شده، فیلدها را خالی بگذارید.",token:"توکن کلادفلر",zone:"دامنه اصلی",record:"رکورد کامل",switch:"انتقال به این سرور",
 restart:"راه‌اندازی مجدد تانل‌ها",on:"روشن",off:"خاموش",missing:"x-ui روی این سرور نصب نیست. بدون آن تانل کار نمی‌کند.",install:"نصب x-ui",installing:"در حال نصب x-ui… چند دقیقه طول می‌کشد.",failed:"نصب ناموفق بود. گزارش پایین را ببینید.",creds:"اطلاعات ورود x-ui",apply:"اعمال تنظیمات روی x-ui",
@@ -597,12 +603,12 @@ h_relays:"A relay is a foreign server with a direct GRE tunnel (e.g. Turkey or N
 up:"UP",down:"DOWN",user:"User",ir:"Iran",relay:"Relay",dest:"Destination",port:"port",none:"No locations yet.",
 add:"Add location",editing:"Edit location",name:"Name",addr:"Destination server address",ports:"Ports, comma separated",via:"Through relay",save:"Save",del:"Delete",edit:"Edit",
 addrelay:"Add relay",ip:"Server public IP",link:"VLESS link of this server (from main panel)",chlink:"Change VLESS link",which:"Relay",
-cmds:"Relay install commands",h_cmds:"After adding a relay, run its command on that foreign server.",show:"Show commands",
+cpu:"CPU",mem:"Memory",disk:"Disk",ping:"Ping",dl:"Received",ul:"Sent",cmds:"Relay install commands",h_cmds:"After adding a relay, run its command on that foreign server.",show:"Show commands",
 s1:"1. Code for the second Iran",h_s1:"Run the shown commands on the relays, then paste the code on the second Iran (Copy setup). The code is secret.",otherip:"Other Iran IP",export:"Make code",
 s2:"2. Move users to this server",h_s2:"Points the Cloudflare record to this server. Leave fields empty if already saved.",token:"Cloudflare token",zone:"Zone",record:"Full record",switch:"Switch to this server",
 restart:"Restart tunnels",on:"Running",off:"Stopped",missing:"x-ui is not installed on this server. The tunnel needs it.",install:"Install x-ui",installing:"Installing x-ui… this takes a few minutes.",failed:"Install failed. See the log below.",creds:"x-ui sign-in details",apply:"Apply settings to x-ui",
 sure:"Are you sure?",ok:"Done ✓",wait:"Please wait…",clash:"Other inbounds use these ports. Disable them?"}};
-let lang="fa",tab="home",S=null,X=null,editing=null,timer;try{lang=localStorage.lang||"fa"}catch(e){}
+let lang="fa",theme="dark",tab="home",S=null,X=null,editing=null,timer;try{lang=localStorage.lang||"fa";theme=localStorage.theme||"dark"}catch(e){}
 const $=id=>document.getElementById(id),t=k=>T[lang][k],val=id=>$(id).value.trim();
 const esc=v=>String(v).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 async function api(a,d={}){const r=await fetch("api/"+a,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(d)});
@@ -616,6 +622,7 @@ async function poll(){try{X=await api("xui_log")}catch(e){return}
 if($("log"))$("log").textContent=X.log;if($("ist"))$("ist").textContent=X.running?t("installing"):X.failed?t("failed"):"";
 if($("ib"))$("ib").disabled=X.running;if(X.running)setTimeout(poll,3000);else if(X.installed&&S&&!S.xui.installed)load()}
 function go(x){tab=x;editing=null;draw();scrollTo(0,0)}
+function setTheme(){theme=theme=="dark"?"light":"dark";try{localStorage.theme=theme}catch(e){}draw()}
 function setLang(){lang=lang=="fa"?"en":"fa";try{localStorage.lang=lang}catch(e){}draw()}
 const field=(id,label,type="text",v="")=>`<label>${t(label)}<input id="${id}" type="${type}" value="${esc(v)}"></label>`;
 const card=(title,body,hint)=>`<div class="card"><h2>${t(title)}</h2>${hint?`<p>${t(hint)}</p>`:""}${body}</div>`;
@@ -624,25 +631,33 @@ const node=(label,v)=>`<div class="node"><small>${t(label)}</small><b dir="ltr">
 const options=sel=>S.peers.map(p=>`<option ${p.name==sel?"selected":""}>${esc(p.name)}</option>`).join("");
 function xuiCard(){if(S.xui.installed)return "";return `<div class="card"><h2 class="down">x-ui</h2><p>${t("missing")}</p>
 <button class="w" id="ib" onclick="confirm(t('sure'))&&api('xui_install').then(poll).catch(e=>note(e.message))">${t("install")}</button><p id="ist"></p><pre id="log"></pre></div>`}
+const size=n=>{const u=["B","KB","MB","GB","TB"];let i=0;while(n>=1024&&i<4){n/=1024;i++}return n.toFixed(i?1:0)+" "+u[i]};
+const strip=()=>`<div class="strip">${["cpu","mem","disk"].map(k=>`<div class="stat"><span>${t(k)}<b dir="ltr">${S.metrics[k]}%</b></span><div class="bar"><i style="width:${S.metrics[k]}%"></i></div></div>`).join("")}</div>`;
+const relayCard=p=>`<div class="card"><div class="head"><h2>${esc(p.name)}</h2>${badge(p.up,"up","down")}</div><small dir="ltr">${esc(p.ip)}</small>
+<div class="nums"><div><small>${t("ping")}</small><b>${p.ms==null?"—":Math.round(p.ms)+" ms"}</b></div><div><small>${t("dl")}</small><b>${size(p.rx)}</b></div><div><small>${t("ul")}</small><b>${size(p.tx)}</b></div></div></div>`;
+const icons={home:"M4 11l8-7 8 7M6 10v10h12V10",locs:"M12 21s7-6 7-11a7 7 0 10-14 0c0 5 7 11 7 11zM12 12.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z",relays:"M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01",iran:"M4 8h13l-3-3M20 16H7l3 3",tools:"M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4",ref:"M20 11a8 8 0 10-2 6M20 5v6h-6",sun:"M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.500 17.5L19 19M5 19l1.500-1.500M17.500 6.500L19 5"};
+const icon=k=>`<svg viewBox="0 0 24 24"><path d="${icons[k]}"/></svg>`;
 const pages={
-home:()=>xuiCard()+(S.locations.map(l=>{const p=S.peers.find(p=>p.name==l.via)||{};return `<div class="card"><div class="head"><h2>${esc(l.name)}</h2>${badge(p.up,"up","down")}</div>
-<small>${t("port")}: <span dir="ltr">${l.ports.join(", ")}</span></small><div class="flow">${node("user","👤")}${arrow()}${node("ir",S.ip)}${arrow()}${node("relay",l.via)}${arrow()}${node("dest",l.address)}</div></div>`}).join("")||`<div class="card"><p>${t("none")}</p><button class="w" onclick="go('locs')">${t("add")}</button></div>`),
-locs:()=>{const l=S.locations.find(x=>x.name==editing)||{name:"",address:"",ports:[],via:""};return S.locations.map((x,i)=>`<div class="card"><div class="head"><h2>${esc(x.name)}</h2><span><button class="g" onclick="edit(${i})">${t("edit")}</button> <button class="d" onclick="del(${i})">${t("del")}</button></span></div>
+home:()=>strip()+`<div class="grid">`+S.peers.map(relayCard).join("")+xuiCard()+(S.locations.map(l=>{const p=S.peers.find(p=>p.name==l.via)||{};return `<div class="card"><div class="head"><h2>${esc(l.name)}</h2>${badge(p.up,"up","down")}</div>
+<small>${t("port")}: <span dir="ltr">${l.ports.join(", ")}</span></small><div class="flow">${node("user","👤")}${arrow()}${node("ir",S.ip)}${arrow()}${node("relay",l.via)}${arrow()}${node("dest",l.address)}</div></div>`}).join("")||`<div class="card"><p>${t("none")}</p><button class="w" onclick="go('locs')">${t("add")}</button></div>`)+`</div>`,
+locs:()=>{const l=S.locations.find(x=>x.name==editing)||{name:"",address:"",ports:[],via:""};return `<div class="grid">`+S.locations.map((x,i)=>`<div class="card"><div class="head"><h2>${esc(x.name)}</h2><span><button class="g" onclick="edit(${i})">${t("edit")}</button> <button class="d" onclick="del(${i})">${t("del")}</button></span></div>
 <small dir="ltr">${esc(x.address)} : ${x.ports.join(", ")} (${esc(x.via)})</small></div>`).join("")+card(editing?"editing":"add",field("ln","name","text",l.name)+field("la","addr","text",l.address)+field("lp","ports","text",l.ports.join(","))+
-`<label>${t("via")}<select id="lv">${options(l.via)}</select></label><button class="w" onclick="act('location',{name:val('ln'),address:val('la'),ports:val('lp'),via:val('lv')})">${t("save")}</button>`)},
-relays:()=>S.peers.map(p=>`<div class="card"><div class="head"><h2>${esc(p.name)}</h2>${badge(p.up,"up","down")}</div><small dir="ltr">${esc(p.ip)}</small></div>`).join("")+
+`<label>${t("via")}<select id="lv">${options(l.via)}</select></label><button class="w" onclick="act('location',{name:val('ln'),address:val('la'),ports:val('lp'),via:val('lv')})">${t("save")}</button>`)+`</div>`},
+relays:()=>`<div class="grid">`+S.peers.map(relayCard).join("")+
 card("cmds",`<button class="g w" onclick="act('commands',{},'oc')">${t("show")}</button><pre id="oc"></pre>`,"h_cmds")+
 card("chlink",`<label>${t("which")}<select id="kn">${options()}</select></label>${field("kl","link")}<button class="w" onclick="act('link',{name:val('kn'),link:val('kl')})">${t("save")}</button>`)+
-card("addrelay",field("rn","name")+field("ri","ip")+field("rl","link")+`<button class="w" onclick="act('relay',{name:val('rn'),ip:val('ri'),link:val('rl')})">${t("save")}</button>`),
-iran:()=>card("s1",field("oi","otherip","text",S.other)+`<button class="w" onclick="act('iran2',{ip:val('oi')},'oe')">${t("export")}</button><pre id="oe"></pre>`,"h_s1")+
-card("s2",field("dt","token","password")+field("dz","zone")+field("dn","record")+`<button class="w" onclick="confirm(t('sure'))&&act('dns',{token:val('dt'),zone:val('dz'),name:val('dn')})">${t("switch")}</button>`,"h_s2"),
-tools:()=>xuiCard()+(S.xui.installed?`<div class="card"><div class="head"><h2>x-ui</h2>${badge(S.xui.active,"on","off")}</div>${S.xui.creds?`<label>${t("creds")}</label><pre>${esc(S.xui.creds)}</pre>`:""}
+card("addrelay",field("rn","name")+field("ri","ip")+field("rl","link")+`<button class="w" onclick="act('relay',{name:val('rn'),ip:val('ri'),link:val('rl')})">${t("save")}</button>`)+`</div>`,
+iran:()=>`<div class="grid">`+card("s1",field("oi","otherip","text",S.other)+`<button class="w" onclick="act('iran2',{ip:val('oi')},'oe')">${t("export")}</button><pre id="oe"></pre>`,"h_s1")+
+card("s2",field("dt","token","password")+field("dz","zone")+field("dn","record")+`<button class="w" onclick="confirm(t('sure'))&&act('dns',{token:val('dt'),zone:val('dz'),name:val('dn')})">${t("switch")}</button>`,"h_s2")+`</div>`,
+tools:()=>`<div class="grid">`+xuiCard()+(S.xui.installed?`<div class="card"><div class="head"><h2>x-ui</h2>${badge(S.xui.active,"on","off")}</div>${S.xui.creds?`<label>${t("creds")}</label><pre>${esc(S.xui.creds)}</pre>`:""}
 <button class="g w" onclick="act('apply',{})">${t("apply")}</button></div>`:"")+`<div class="card"><button class="g w" onclick="act('restart',{})">${t("restart")}</button>
-<button class="g w" onclick="setLang()">${lang=="fa"?"English":"فارسی"}</button><button class="d w" onclick="act('logout',{})">${t("logout")}</button></div>`};
-function draw(){document.documentElement.lang=lang;document.documentElement.dir=lang=="fa"?"rtl":"ltr";
-if(!S){$("nav").innerHTML="";$("nav").hidden=true;$("app").innerHTML=`<header><h1>gretun</h1><button class="g" onclick="setLang()">${lang=="fa"?"EN":"فا"}</button></header><div class="card">${field("pw","pass","password")}<button class="w" onclick="login()">${t("login")}</button></div>`;return}
-$("nav").hidden=false;$("nav").innerHTML=[["home","📊"],["locs","🌍"],["relays","🔗"],["iran","🔁"],["tools","⚙️"]].map(([k,i])=>`<button class="${tab==k?"on":""}" onclick="go('${k}')"><i>${i}</i>${t(k)}</button>`).join("");
-$("app").innerHTML=`<header><h1>${t(tab)}</h1><button class="g" onclick="load()">↻</button></header><p>${t("h_"+tab)}</p>`+pages[tab]()}
+<button class="g w" onclick="setLang()">${lang=="fa"?"English":"فارسی"}</button><button class="d w" onclick="act('logout',{})">${t("logout")}</button></div></div>`};
+function draw(){const h=document.documentElement;h.lang=lang;h.dir=lang=="fa"?"rtl":"ltr";h.dataset.t=theme;
+const top=`<header><div class="brand"><h1>gretun</h1>${S?`<span class="ver">v${esc(S.version)}</span>`:""}</div><div>
+<button class="g ic" onclick="setTheme()">${icon("sun")}</button> <button class="g" onclick="setLang()">${lang=="fa"?"EN":"فا"}</button>${S?` <button class="g ic" onclick="load()">${icon("ref")}</button>`:""}</div></header>`;
+if(!S){$("app").innerHTML=top+`<div class="card" style="max-width:380px;margin:40px auto">${field("pw","pass","password")}<button class="w" onclick="login()">${t("login")}</button></div>`;return}
+$("app").innerHTML=top+`<nav>${["home","locs","relays","iran","tools"].map(k=>`<button class="${tab==k?"on":""}" onclick="go('${k}')">${icon(k)}${t(k)}</button>`).join("")}</nav><p>${t("h_"+tab)}</p>`+pages[tab]()}
+setInterval(async()=>{if(S&&tab=="home"&&!document.hidden&&S.xui.installed){try{S=await api("state");if(tab=="home")draw()}catch(e){}}},5000);
 async function login(){try{await api("login",{password:val("pw")});await load()}catch(e){note(e.message)}}
 function edit(i){editing=S.locations[i].name;draw();$("ln").scrollIntoView()}
 function del(i){if(confirm(t("sure")))act("delete",{name:S.locations[i].name})}
@@ -686,7 +701,8 @@ def web_action(name, d):
     if name == "state":
         return {"index": cfg["index"], "ip": cfg["irans"][cfg["index"] - 1],
                 "xui": xui_state(cfg), "other": cfg["irans"][2 - cfg["index"]],
-                "peers": [{"name": p["name"], "ip": p["ip"], "up": quick(vip(p["id"]))}
+                "version": VERSION, "metrics": metrics(), "time": time.time(),
+                "peers": [{"name": p["name"], "ip": p["ip"], **relay_stats(cfg, p)}
                           for p in cfg["peers"]], "locations": cfg["locations"]}
     if name == "xui_log":
         return xui_log()
@@ -806,6 +822,37 @@ def xui_state(cfg):
         pass
     return {"installed": xui_installed(), "creds": creds,
             "active": sh("systemctl", "is-active", "x-ui").stdout.strip() == "active"}
+
+
+cpu_last = [0, 0]
+
+
+def metrics():
+    with open("/proc/stat") as f:
+        v = [int(x) for x in f.readline().split()[1:9]]
+    total, idle = sum(v), v[3] + v[4]
+    dt, di = total - cpu_last[0], idle - cpu_last[1]
+    cpu_last[:] = total, idle
+    with open("/proc/meminfo") as f:
+        mem = {l.split(":")[0]: int(l.split()[1]) for l in f}
+    disk = shutil.disk_usage("/")
+    return {"cpu": round(100 * (dt - di) / dt) if dt else 0,
+            "mem": round(100 - 100 * mem["MemAvailable"] / mem["MemTotal"]),
+            "disk": round(100 * disk.used / disk.total)}
+
+
+def relay_stats(cfg, p):
+    """ping time (ms, None when down) and traffic counters of the GRE device"""
+    out = sh("ping", "-c", "1", "-W", "1", vip(p["id"]))
+    m = re.search(r"time=([\d.]+)", out.stdout)
+    st = {"ms": float(m.group(1)) if m else None, "up": out.returncode == 0, "rx": 0, "tx": 0}
+    for key in ("rx", "tx"):
+        try:
+            with open(f"/sys/class/net/gt{p['id']}i{cfg['index']}/statistics/{key}_bytes") as f:
+                st[key] = int(f.read())
+        except OSError:
+            pass
+    return st
 
 
 def pw_hash(password, salt):
