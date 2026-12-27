@@ -4,7 +4,7 @@ import base64, contextlib, hashlib, hmac, http.server, io, ipaddress, json, os, 
 import secrets, shutil, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -513,8 +513,23 @@ def switch_dns(cfg):
     print(f"{d['name']} -> {ip}")
 
 
+def latest_url():
+    """Pin the download to the newest commit: the branch URL is cached by GitHub."""
+    try:
+        req = urllib.request.Request(
+            "https://api.github.com/repos/HonorPing/mmd-tun/commits/main",
+            headers={"Accept": "application/vnd.github.sha"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            sha = r.read().decode().strip()
+        if re.fullmatch(r"[0-9a-f]{40}", sha):
+            return UPDATE_URL.replace("/main/", f"/{sha}/")
+    except OSError:
+        pass
+    return UPDATE_URL
+
+
 def update():
-    with urllib.request.urlopen(UPDATE_URL, timeout=30) as r:
+    with urllib.request.urlopen(latest_url(), timeout=30) as r:
         new = r.read().decode()
     compile(new, "gretun", "exec")
     if "gretun - GRE" not in new:
@@ -526,7 +541,8 @@ def update():
     os.chmod(BIN + ".new", 0o755)
     os.replace(BIN + ".new", BIN)
     sh("systemctl", "try-restart", "gretun-web")
-    print("Updated. Run 'gretun' again.")
+    v = re.search(r'^VERSION = "([^"]+)"', new, re.M).group(1)
+    print(f"Updated: {VERSION} -> {v}. Run 'gretun' again.")
     sys.exit(0)
 
 
