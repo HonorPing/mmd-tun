@@ -35,7 +35,7 @@ In the mini app, give the SSH user and password when adding an outbound (or use 
 Measures download, upload and delay of every outbound through a temporary Xray (x-ui is not touched).
 
 ## Existing hand-made tunnels
-Open the mini app and press **Convert**: give the SSH password of each foreign server. New tunnels are built and your inbounds (with their counters) are routed to them. Old tunnels are kept.
+They show up automatically in the menu and mini app, with their inbounds. Nothing is changed until you edit something; gretun never creates or deletes those tunnels.
 
 ## Second Iran server
 1. On Iran 1 choose **Second Iran & switching** and run the printed commands on the relays.
