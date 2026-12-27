@@ -229,7 +229,7 @@ def build(cfg):
     for loc in cfg["locations"]:
         for port in loc["ports"]:
             if port in seen:
-                raise ValueError(f"Port {port} is used by two locations")
+                raise ValueError(f"Port {port} is used by two inbounds")
             seen.add(port)
             tag = f"gt-in-{port}"
             network = cfg.get("net", {}).get(str(port), "tcp,udp")
@@ -446,14 +446,14 @@ def import_existing(cfg):
         local, peers, locations, net, skipped, adopted = scan()
         if not peers:
             return print("Found no tunnel inbound routed to a VLESS outbound over GRE.")
-        print("\nRelays:")
+        print("\nOutbounds:")
         for p in peers:
             print(f"  {p['name']:10} {p['ip']}  (VLESS port {p['port']})")
-        print("Locations:")
+        print("Inbounds:")
         for l in locations:
             print("  " + describe(l))
         if skipped:
-            print("Not imported (no route to a relay):", skipped)
+            print("Not imported (no route to an outbound):", skipped)
         if ask("Is this correct? (y/n)", "n") != "y":
             return
         cfg = {"role": "iran", "index": 1, "pending": True, "peers": peers,
@@ -694,7 +694,7 @@ def join(code):
 
 def setup_iran(cfg):
     if cfg.get("role") == "foreign":
-        return print("This server is set up as a foreign relay.")
+        return print("This server is set up as a foreign server.")
     if not cfg:
         cfg = {"role": "iran", "index": 1, "peers": [], "locations": [],
                "irans": [ask_ip("This Iran server public IP"),
@@ -1119,7 +1119,7 @@ def web_action(name, d):
             raise ValueError("Invalid name or address")
         if via not in relays or used & set(ports) or len(set(ports)) != len(ports) \
                 or not all(0 < p < 65536 for p in ports):
-            raise ValueError("Invalid relay or port (already used?)")
+            raise ValueError("Invalid outbound or port (already used?)")
         cfg["locations"] = [l for l in cfg["locations"] if l["name"] != lname]
         cfg["locations"].append({"name": lname, "address": addr, "ports": ports, "via": via})
         return commit_xui(cfg, d)
@@ -1391,7 +1391,7 @@ def header(cfg):
     if not cfg:
         return print("This server is not set up yet.")
     if cfg["role"] == "foreign":
-        print("Role: foreign relay")
+        print("Role: foreign server")
         for i, ip in enumerate(cfg["irans"], 1):
             if ip:
                 print(f"  Iran {i}  {ip:16} {dot(quick(link_ips(cfg['id'], i)[0]))}")
