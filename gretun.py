@@ -3,7 +3,7 @@
 import base64, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, time
 import urllib.parse, urllib.request
 
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -376,39 +376,75 @@ def setup_iran(cfg):
     add_locations(cfg)
 
 
-def add_locations(cfg):
-    if cfg.get("role") != "iran" or not all(p["link"] for p in cfg["peers"]):
-        return print("Run Iran setup first.")
-    names = [p["name"] for p in cfg["peers"]]
-    print("\nLocations. Empty name to finish.")
+def choose(title, items):
+    """Numbered picker. Enter goes back."""
+    print("\n" + title)
+    for n, item in enumerate(items, 1):
+        print(f" {n}) {item}")
     while True:
-        name = ask("Location name, e.g. germany", optional=True).lower()
+        v = ask("Number (Enter = back)")
+        if v.isdigit() and 0 < int(v) <= len(items):
+            return int(v) - 1
+        print("Invalid number.")
+
+
+def ready(cfg):
+    return cfg.get("peers") and all(p["link"] for p in cfg["peers"])
+
+
+def add_locations(cfg):
+    if not ready(cfg):
+        return print("Finish the setup first (Relays -> Add relay).")
+    names = [p["name"] for p in cfg["peers"]]
+    changed = False
+    print("\nAdd a location. Empty name when you are done.")
+    while True:
+        name = ask("Name, e.g. germany", optional=True).lower()
         if not name:
             break
-        addr = ask("Location public address")
+        old = next((l for l in cfg["locations"] if l["name"] == name), {})
+        addr = ask("Server address", old.get("address", ""), True)
         try:
-            ports = [int(x) for x in ask("Ports, comma separated").split(",")]
+            ports = [int(x) for x in ask(
+                "Ports, comma separated", ",".join(map(str, old.get("ports", []))), True).split(",")]
         except ValueError:
             print("Invalid ports.")
             continue
-        via = ask(f"Via relay ({'/'.join(names)})", names[0])
+        via = names[0]
+        if len(names) > 1:
+            via = names[choose("Through which relay?", names)]
         used = {p for l in cfg["locations"] if l["name"] != name for p in l["ports"]}
-        if not addr or via not in names or used & set(ports) or len(set(ports)) != len(ports) \
+        if not addr or used & set(ports) or len(set(ports)) != len(ports) \
                 or not all(0 < p < 65536 for p in ports):
-            print("Invalid input or port already used.")
+            print("Empty address, invalid port, or port already used.")
             continue
         cfg["locations"] = [l for l in cfg["locations"] if l["name"] != name]
         cfg["locations"].append({"name": name, "address": addr, "ports": ports, "via": via})
-    save(cfg)
-    apply(cfg)
+        changed = True
+    if changed:
+        save(cfg)
+        apply(cfg)
+
+
+def describe(l):
+    return f"{l['name']:10} {l['address']:18} ports {','.join(map(str, l['ports']))}  via {l['via']}"
 
 
 def remove_location(cfg):
-    name = ask("Location name to remove (Enter = menu)")
-    left = [l for l in cfg.get("locations", []) if l["name"] != name]
-    if len(left) == len(cfg.get("locations", [])):
-        return print("Not found.")
-    cfg["locations"] = left
+    if not cfg["locations"]:
+        return print("No locations yet.")
+    n = choose("Remove which location?", [describe(l) for l in cfg["locations"]])
+    if ask(f"Remove {cfg['locations'][n]['name']}? (y/n)", "n") == "y":
+        del cfg["locations"][n]
+        save(cfg)
+        apply(cfg)
+
+
+def change_link(cfg):
+    p = cfg["peers"][choose("Change the VLESS link of:", [x["name"] for x in cfg["peers"]])]
+    link = ask("New VLESS link")
+    parse_vless(link, vip(p["id"]))
+    p["link"] = link
     save(cfg)
     apply(cfg)
 
@@ -506,20 +542,58 @@ def uninstall(cfg):
     sys.exit(0)
 
 
-MENU = """
-===== gretun {v} =====
- 1) Setup Iran server / add relay
- 2) Add or edit locations
- 3) Remove location
- 4) Second Iran server (join commands + export)
- 5) Import (on second Iran)
- 6) Point domain to THIS Iran (Cloudflare)
- 7) Status
- 8) Restart tunnels
- 9) Show join commands
-10) Update script
-11) Uninstall
- 0) Exit"""
+def paint(text, color):
+    return f"\033[{color}m{text}\033[0m" if sys.stdout.isatty() else text
+
+
+def dot(ok):
+    return paint("UP", 32) if ok else paint("DOWN", 31)
+
+
+def quick(ip):
+    return sh("ping", "-c", "1", "-W", "1", ip).returncode == 0
+
+
+def header(cfg):
+    print("\n" + paint(f"===== gretun {VERSION} =====", 36))
+    if not cfg:
+        return print("This server is not set up yet.")
+    if cfg["role"] == "foreign":
+        print("Role: foreign relay")
+        for i, ip in enumerate(cfg["irans"], 1):
+            if ip:
+                print(f"  Iran {i}  {ip:16} {dot(quick(link_ips(cfg['id'], i)[0]))}")
+        return
+    print(f"Role: Iran #{cfg['index']}   x-ui: {sh('systemctl', 'is-active', 'x-ui').stdout.strip()}")
+    for p in cfg["peers"]:
+        print(f"  relay {p['name']:10} {p['ip']:16} {dot(quick(vip(p['id'])))}")
+    for l in cfg["locations"]:
+        print("  " + describe(l))
+
+
+def submenu(title, entries):
+    """entries: list of (label, function). Enter goes back."""
+    n = choose(title, [label for label, _ in entries])
+    entries[n][1](load())
+
+
+def entries_for(cfg):
+    tools = [("Update script", lambda c: update()), ("Uninstall", uninstall)]
+    if not cfg:
+        return [("Set up this server as Iran", setup_iran),
+                ("Copy setup from the first Iran server", lambda c: import_iran())] + tools
+    tools = [("Restart tunnels", up)] + tools
+    if cfg["role"] == "foreign":
+        return tools
+    locations = [("Add or edit", add_locations), ("Remove", remove_location)]
+    relays = [("Add relay / finish setup", setup_iran), ("Change VLESS link", change_link),
+              ("Show install commands", join_commands)]
+    backup = [("Add second Iran / show its code", second_iran),
+              ("Point domain to THIS server", switch_dns)]
+    return [("Locations", lambda c: submenu("Locations", locations)),
+            ("Relays", lambda c: submenu("Relays", relays)),
+            ("Second Iran & switching", lambda c: submenu("Second Iran", backup)),
+            ("Tools", lambda c: submenu("Tools", tools))]
 
 
 def main():
@@ -530,27 +604,26 @@ def main():
         return up()
     if args[:1] == ["join"] and len(args) == 2:
         return join(args[1])
-    actions = {"1": setup_iran, "2": add_locations, "3": remove_location,
-               "4": second_iran, "5": lambda c: import_iran(), "6": switch_dns,
-               "7": status, "8": up, "9": join_commands,
-               "10": lambda c: update(), "11": uninstall}
     while True:
-        print(MENU.format(v=VERSION))
         try:
-            choice = ask("Choose")
-            if choice == "0":
-                return
             cfg = load()
-            if choice in ("3", "8", "9") and not cfg:
-                print("Not configured.")
-            elif choice in actions:
-                actions[choice](cfg)
+            header(cfg)
+            entries = entries_for(cfg)
+            print()
+            for n, (label, _) in enumerate(entries, 1):
+                print(f" {n}) {label}")
+            print(" 0) Exit      (Enter = refresh)")
+            v = ask("Choose", optional=True)
+            if v == "0":
+                return
+            if v.isdigit() and 0 < int(v) <= len(entries):
+                entries[int(v) - 1][1](cfg)
         except Back:
             continue
         except (KeyboardInterrupt, EOFError):
             return print()
         except Exception as e:
-            print("ERROR:", e)
+            print(paint("ERROR: " + str(e), 31))
 
 
 if __name__ == "__main__":

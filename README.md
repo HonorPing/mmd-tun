@@ -15,29 +15,22 @@ user -> domain -> Iran (x-ui tunnel inbound) -> VLESS over GRE -> relay -> locat
 ```bash
 curl -Ls https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py -o gretun.py && python3 gretun.py
 ```
-Choose **1**, enter the Iran and relay IPs, run the printed command on each relay, then paste your VLESS links and add locations.
+Choose **Set up this server as Iran**, enter the Iran and relay IPs, run the printed command on each relay, then paste your VLESS links and add locations.
 
 After installation run `gretun` to open the menu.
 
 ## Menu
-| # | Action |
-|---|--------|
-| 1 | Setup Iran server / add relay |
-| 2 | Add or edit locations |
-| 3 | Remove location |
-| 4 | Second Iran server (join commands + export) |
-| 5 | Import (on the second Iran) |
-| 6 | Point a Cloudflare DNS record to this Iran server |
-| 7 | Status |
-| 8 | Restart tunnels |
-| 9 | Show join commands |
-| 10 | Update script |
-| 11 | Uninstall |
+The top of the screen shows tunnel status and your locations.
+
+1. **Locations** - add, edit, remove
+2. **Relays** - add a relay, change its VLESS link, show install commands
+3. **Second Iran & switching** - export code, point the domain to this server
+4. **Tools** - restart tunnels, update, uninstall
 
 ## Second Iran server
-1. On Iran 1 choose **4** and run the printed commands on the relays.
-2. On Iran 2 install x-ui and this script, choose **5** and paste the export code.
-3. To switch traffic, choose **6** on the server you want active.
+1. On Iran 1 choose **Second Iran & switching** and run the printed commands on the relays.
+2. On Iran 2 install x-ui and this script, choose **Copy setup from the first Iran server** and paste the export code.
+3. To switch traffic, use **Point domain to THIS server** on the server you want active.
 
 ## Notes
 - The export code contains your VLESS links. Keep it secret.
