@@ -28,6 +28,9 @@ The top of the screen shows tunnel status and your locations.
 3. **Second Iran & switching** - export code, point the domain to this server
 4. **Tools** - restart tunnels, update, uninstall
 
+## Foreign server over SSH
+In the mini app, give the SSH user and password when adding an outbound (or use **Build tunnel on foreign** on its card). The panel copies this script there and runs `join`. The password is not stored.
+
 ## Speed test
 Measures download, upload and delay of every outbound through a temporary Xray (x-ui is not touched).
 

@@ -4,7 +4,7 @@ import base64, contextlib, hashlib, hmac, http.server, io, ipaddress, json, os, 
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -870,6 +870,60 @@ def speed_menu(cfg):
     ask("Press Enter to go back", optional=True)
 
 
+# ---------- set up a foreign server over SSH ----------
+def ssh_run(host, port, user, password, command, data=b""):
+    """Password login with OpenSSH's askpass; the password is never written to disk."""
+    os.makedirs(CONF_DIR, exist_ok=True)
+    askpass = CONF_DIR + "/askpass.sh"
+    with open(askpass, "w") as f:
+        f.write('#!/bin/sh\nprintf "%s\\n" "$GT_SSH_PASS"\n')
+    os.chmod(askpass, 0o700)
+    env_ = dict(os.environ, SSH_ASKPASS=askpass, SSH_ASKPASS_REQUIRE="force",
+                DISPLAY=os.environ.get("DISPLAY", ":0"), GT_SSH_PASS=password)
+    cmd = ["ssh", "-p", str(port), "-o", "StrictHostKeyChecking=accept-new",
+           "-o", "UserKnownHostsFile=" + CONF_DIR + "/known_hosts", "-o", "ConnectTimeout=15",
+           "-o", "PubkeyAuthentication=no", "-o", "NumberOfPasswordPrompts=1",
+           f"{user}@{host}", command]
+    try:
+        res = subprocess.run(cmd, input=data, env=env_, capture_output=True, timeout=90,
+                             start_new_session=True)
+    except subprocess.TimeoutExpired:
+        raise ValueError("SSH timed out")
+    except FileNotFoundError:
+        raise ValueError("ssh client is not installed on this server")
+    out = (res.stdout + res.stderr).decode(errors="replace").strip()
+    if res.returncode:
+        if "Permission denied" in out:
+            raise ValueError("SSH: wrong username or password")
+        if "IDENTIFICATION HAS CHANGED" in out:
+            raise ValueError("SSH: the server key changed. Delete " + CONF_DIR + "/known_hosts")
+        raise ValueError("SSH failed: " + out[-600:])
+    return out
+
+
+def deploy(cfg, peer, user, password, port):
+    """Copy this script to the foreign server and run 'join' there."""
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user) or not 0 < port < 65536 or not password:
+        raise ValueError("Invalid SSH username, password or port")
+    irans = cfg["irans"]
+    hand_made = cfg.get("mode") == "view" and peer["name"] not in [p["name"] for p in cfg.get("own", [])]
+    if hand_made and not (len(irans) > 1 and irans[1]):
+        raise ValueError("This tunnel already exists. SSH setup is needed for new outbounds "
+                         "or after adding a second Iran.")
+    with open(os.path.abspath(__file__), "rb") as f:
+        script = f.read()
+    ssh_run(peer["ip"], port, user, password, "cat > gretun-join.py", script)
+    sudo = "" if user == "root" else "sudo -S -p '' "
+    out = ssh_run(peer["ip"], port, user, password,
+                  f"{sudo}python3 gretun-join.py join {encode({'id': peer['id'], 'irans': irans})}",
+                  (password + "\n").encode() if sudo else b"")
+    time.sleep(1)
+    ok = ping(vip(peer["id"]))
+    if not hand_made and not ok:
+        return out + "\n\nThe foreign side is configured, but the tunnel does not answer yet."
+    return out + "\n\nTunnel is up."
+
+
 # ---------- menu actions ----------
 def join_commands(cfg):
     peers = cfg["peers"]
@@ -886,6 +940,12 @@ def join_commands(cfg):
 
 def join(code):
     d = decode(code)
+    old = load()
+    if old.get("role") == "iran":
+        sys.exit("This server is set up as an Iran server.")
+    if old.get("role") == "foreign" and old["irans"][0] != d["irans"][0]:
+        sys.exit(f"This server already serves another Iran ({old['irans'][0]}). "
+                 "Uninstall gretun here first if you want to replace it.")
     install({"role": "foreign", "id": d["id"], "irans": d["irans"]})
     for i, ip in enumerate(d["irans"], 1):
         if ip:
@@ -1178,7 +1238,7 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-all;back
 .empty{text-align:center;padding:30px 16px}
 </style></head><body><main id="app"></main><div id="veil" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div><div id="toast" role="status"></div><script>
 const T={fa:{pass:"رمز عبور",login:"ورود",logout:"خروج",home:"نقشه",locs:"اینباندها",relays:"اوتباندها",iran:"ایران دوم",tools:"تنظیمات",
-down:"دریافت",upl:"ارسال",speed:"تست سرعت اوتباندها",h_speed:"سرعت هر اوتباند از ایران تا اینترنت (نه تا تارگت). هر کدام تا ۳۰ مگابایت مصرف می‌کند.",start:"شروع تست",testing:"در حال تست",fastest:"سریع‌ترین",failtest:"وصل نشد",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",ir:"ایران",map:"مسیر ترافیک",on:"وصل",off:"قطع",nodest:"اینباندی به این اوتباند روت نشده",
+down:"دریافت",upl:"ارسال",speed:"تست سرعت اوتباندها",h_speed:"سرعت هر اوتباند از ایران تا اینترنت (نه تا تارگت). هر کدام تا ۳۰ مگابایت مصرف می‌کند.",start:"شروع تست",testing:"در حال تست",fastest:"سریع‌ترین",failtest:"وصل نشد",sshu:"یوزر SSH سرور خارج",sshp:"رمز SSH (ذخیره نمی‌شود)",sshport:"پورت SSH",connect:"ساخت تانل روی خارج",h_ssh:"پنل با SSH وارد سرور خارج می‌شود و سمت خارج تانل را می‌سازد. برای نصب دستی، رمز را خالی بگذارید.",connecting:"در حال ساخت تانل، تا یک دقیقه طول می‌کشد…",result:"نتیجه",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",ir:"ایران",map:"مسیر ترافیک",on:"وصل",off:"قطع",nodest:"اینباندی به این اوتباند روت نشده",
 add:"افزودن اینباند",editing:"ویرایش اینباند",name:"نام (انگلیسی)",addr:"آدرس تارگت",ports:"پورت‌ها، با کاما",via:"اوتباند",save:"ذخیره",del:"حذف",edit:"ویرایش",cancel:"انصراف",yes:"بله، انجام بده",
 h_locs:"اینباند تانل روی ایران: پورت‌ها، آدرس تارگت و اوتباندی که به آن روت می‌شود.",none:"هنوز اینباندی ندارید. اولین اینباند را اضافه کنید.",
 h_relays:"هر اوتباند از تانل GRE به یک سرور خارج وصل می‌شود.",addrelay:"افزودن اوتباند",ip:"IP عمومی سرور",link:"لینک VLESS یا JSON اوتباند این سرور",chlink:"تغییر کانفیگ",cmds:"دستور نصب",h_cmds:"هر دستور را روی همان سرور خارج اجرا کنید.",ping:"پینگ",total:"مصرف",
@@ -1187,7 +1247,7 @@ s2:"۲. انتقال کاربرها به این سرور",h_s2:"رکورد دا�
 restart:"راه‌اندازی مجدد تانل‌ها",run:"روشن",stop:"خاموش",missing:"x-ui روی این سرور نصب نیست و تانل بدون آن کار نمی‌کند.",install:"نصب x-ui",installing:"در حال نصب… چند دقیقه طول می‌کشد.",failed:"نصب ناموفق بود. گزارش را ببینید.",creds:"ورود به پنل x-ui",apply:"اعمال تنظیمات روی x-ui",
 theme:"تم روشن / تیره",copy:"کپی",copied:"کپی شد",ok:"انجام شد",wait:"در حال انجام…",clash:"این پورت‌ها اینباند دیگری دارند. غیرفعال شوند؟",restartq:"تانل‌ها چند ثانیه قطع می‌شوند.",applyq:"x-ui ری‌استارت می‌شود و کاربرها چند ثانیه قطع می‌شوند."},
 en:{pass:"Password",login:"Sign in",logout:"Sign out",home:"Map",locs:"Inbounds",relays:"Outbounds",iran:"Second Iran",tools:"Settings",
-down:"Received",upl:"Sent",speed:"Outbound speed test",h_speed:"Speed of each outbound from Iran to the internet (not to the target). Uses up to 30 MB each.",start:"Start test",testing:"Testing",fastest:"Fastest",failtest:"failed",cpu:"CPU",mem:"Memory",disk:"Disk",ir:"Iran",map:"Traffic paths",on:"Up",off:"Down",nodest:"No inbound is routed to this outbound",
+down:"Received",upl:"Sent",speed:"Outbound speed test",h_speed:"Speed of each outbound from Iran to the internet (not to the target). Uses up to 30 MB each.",start:"Start test",testing:"Testing",fastest:"Fastest",failtest:"failed",sshu:"SSH user of the foreign server",sshp:"SSH password (not stored)",sshport:"SSH port",connect:"Build tunnel on foreign",h_ssh:"The panel logs in over SSH and builds the foreign side. Leave the password empty to install by hand.",connecting:"Building the tunnel, up to a minute…",result:"Result",cpu:"CPU",mem:"Memory",disk:"Disk",ir:"Iran",map:"Traffic paths",on:"Up",off:"Down",nodest:"No inbound is routed to this outbound",
 add:"Add inbound",editing:"Edit inbound",name:"Name",addr:"Target address",ports:"Ports, comma separated",via:"Outbound",save:"Save",del:"Delete",edit:"Edit",cancel:"Cancel",yes:"Yes, do it",
 h_locs:"Tunnel inbounds on Iran: ports, target address and the outbound they route to.",none:"No inbounds yet. Add your first one.",
 h_relays:"Each outbound reaches a foreign server over a GRE tunnel.",addrelay:"Add outbound",ip:"Server public IP",link:"VLESS link or outbound JSON of this server",chlink:"Change config",cmds:"Install commands",h_cmds:"Run each command on that foreign server.",ping:"Ping",total:"Usage",
@@ -1233,7 +1293,13 @@ sheet(`<h2>${t(i<0?"add":"editing")}</h2>${field("ln","name","text",l.name)}${fi
 <button class="pri w" onclick="run(this,'location',{name:val('ln'),address:val('la'),ports:val('lp'),via:val('lv')})">${t("save")}</button>`)}
 async function delLoc(i){const n=S.locations[i].name;if(await ask(t("del")+" "+n+"?"))run(null,"delete",{name:n})}
 function linkSheet(i){const n=S.peers[i].name;sheet(`<h2>${t("chlink")}: ${esc(n)}</h2>${area("kl","link")}<button class="pri w" onclick="run(this,'link',{name:S.peers[${i}].name,link:val('kl')})">${t("save")}</button>`)}
-function relaySheet(){sheet(`<h2>${t("addrelay")}</h2>${field("rn","name")}${field("ri","ip")}${area("rl","link")}<button class="pri w" onclick="run(this,'relay',{name:val('rn'),ip:val('ri'),link:val('rl')})">${t("save")}</button>`)}
+const sshFields=()=>`<p>${t("h_ssh")}</p>${field("su","sshu","text","root")}${field("sp_","sshp","password")}${field("so","sshport","text","22")}`;
+async function sshRun(btn,a,d){btn.disabled=true;toast(t("connecting"));clearTimeout(timer);
+d={...d,ssh_user:val("su"),ssh_pass:$("sp_").value,ssh_port:val("so")};
+try{const j=await api(a,d);toast("");await load();if(j.text)sheet(`<h2>${t("result")}</h2><pre>${esc(j.text)}</pre>`);else{closeSheet();toast(t("ok"))}}
+catch(e){toast(e.message,true)}finally{btn.disabled=false}}
+function deploySheet(i){sheet(`<h2>${t("connect")}: ${esc(S.peers[i].name)}</h2>${sshFields()}<button class="pri w" onclick="sshRun(this,'deploy',{name:S.peers[${i}].name})">${t("connect")}</button>`)}
+function relaySheet(){sheet(`<h2>${t("addrelay")}</h2>${field("rn","name")}${field("ri","ip")}${area("rl","link")}${sshFields()}<button class="pri w" onclick="sshRun(this,'relay',{name:val('rn'),ip:val('ri'),link:val('rl')})">${t("save")}</button>`)}
 async function speedPoll(){let x;try{x=await api("speed")}catch(e){return}if(!$("sp"))return;
 $("sp").innerHTML=x.rows.map((r,i)=>`<div class="dest"><div class="grow"><b>${esc(r.name)}</b> ${!x.running&&i==0&&r.down?`<span class="pill ok">${t("fastest")}</span>`:""}</div>
 <small class="ltr">${r.ms==null?t("failtest"):"↓ "+r.down+"  ↑ "+r.up+" Mbps · "+r.ms+" ms"}</small></div>`).join("")+(x.running?`<p>${t("testing")} ${esc(x.now)}…</p>`:x.error?`<p class="bad">${esc(x.error)}</p>`:"");
@@ -1256,7 +1322,7 @@ ${ls.map(l=>`<div class="dest">${icon("locs")}<div class="grow"><b>${esc(l.name)
 locs:()=>`<p>${t("h_locs")}</p>${S.locations.map((l,i)=>`<div class="card row"><div class="grow"><h2>${esc(l.name)} <small>${esc(l.via)}</small></h2><small class="ltr">${esc(l.address)}</small><div>${chips(l.ports)}</div></div>
 <button class="ic" aria-label="${t("edit")}" onclick="locSheet(${i})">${icon("edit")}</button><button class="ic bad" aria-label="${t("del")}" onclick="delLoc(${i})">${icon("del")}</button></div>`).join("")||`<div class="card empty">${t("none")}</div>`}${addBtn("add","locSheet(-1)")}`,
 relays:()=>`<p>${t("h_relays")}</p>${S.peers.map((p,i)=>`<div class="card"><div class="row"><div><h2>${esc(p.name)}</h2><small class="ltr">${esc(p.ip)}</small></div>${pill(p.up)}</div>
-<div class="row" style="margin-top:10px"><small>${t("ping")} <span class="ltr">${p.ms==null?"—":Math.round(p.ms)+" ms"}</span></small><small>${t("total")} <span class="ltr">${size(p.rx+p.tx)}</span></small><button onclick="linkSheet(${i})">${t("chlink")}</button></div></div>`).join("")}
+<div class="row" style="margin-top:10px"><small>${t("ping")} <span class="ltr">${p.ms==null?"—":Math.round(p.ms)+" ms"}</span></small><small>${t("total")} <span class="ltr">${size(p.rx+p.tx)}</span></small><button onclick="linkSheet(${i})">${t("chlink")}</button></div><button class="w" onclick="deploySheet(${i})">${t("connect")}</button></div>`).join("")}
 <button class="w" onclick="speedSheet()">${t("speed")}</button><button class="w" onclick="cmdSheet()">${t("cmds")}</button>${addBtn("addrelay","relaySheet()")}`,
 iran:()=>`<div class="card"><h2>${t("s1")}</h2><p>${t("h_s1")}</p>${field("oi","otherip","text",S.other)}<button class="pri w" onclick="run(this,'iran2',{ip:val('oi')},'oe')">${t("export")}</button>${output("oe")}</div>
 <div class="card"><h2>${t("s2")}</h2><p>${t("h_s2")}</p>${field("dt","token","password")}${field("dz","zone")}${field("dn","record")}<button class="pri w" onclick="dns()">${t("switch")}</button></div>`,
@@ -1301,6 +1367,21 @@ def commit_xui(cfg, d):
 
 
 def web_action(name, d):
+    if name == "deploy" or (name == "relay" and d.get("ssh_pass")):
+        if name == "relay":
+            web_action("relay", dict(d, ssh_pass=""))
+        cfg = load()
+        peer = next((p for p in cfg["peers"] if p["name"] == str(d.get("name", "")).strip().lower()), None)
+        if not peer:
+            raise ValueError("Outbound not found")
+        args = (cfg, peer, str(d.get("ssh_user") or "root").strip(), str(d.get("ssh_pass", "")),
+                int(str(d.get("ssh_port") or 22)))
+        try:
+            return {"text": deploy(*args)}
+        except ValueError as e:
+            if name == "deploy":
+                raise
+            return {"text": f"Outbound saved, but SSH setup failed: {e}\nUse 'Connect' on its card to retry."}
     cfg = load()
     if cfg.get("role") != "iran":
         raise ValueError("Set up this server from the terminal first")
