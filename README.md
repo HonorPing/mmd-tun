@@ -28,6 +28,9 @@ The top of the screen shows tunnel status and your locations.
 3. **Second Iran & switching** - export code, point the domain to this server
 4. **Tools** - restart tunnels, update, uninstall
 
+## Speed test
+Measures download, upload and delay of every outbound through a temporary Xray (x-ui is not touched).
+
 ## Existing hand-made setup
 **Manage my current setup as it is** reads your GRE tunnels and x-ui without changing anything. When you later add, edit or remove an inbound, only those ports change (removed inbounds are disabled, not deleted).
 

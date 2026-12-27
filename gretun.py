@@ -4,7 +4,7 @@ import base64, contextlib, hashlib, hmac, http.server, io, ipaddress, json, os, 
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -728,6 +728,121 @@ def view_existing(cfg):
     print("Done. Nothing was changed. Edits you make later change only what you edit.")
 
 
+# ---------- speed test ----------
+TEST_DOWN = "https://speed.cloudflare.com/__down?bytes=25000000"
+TEST_UP = "https://speed.cloudflare.com/__up"
+TEST_PING = "https://speed.cloudflare.com/__down?bytes=1"
+speed = {"thread": None, "rows": [], "now": "", "error": ""}
+
+
+def test_outbounds(cfg):
+    """(name, outbound) for every relay that has a VLESS link."""
+    found, t = [], None
+    if cfg.get("mode") == "view":
+        db = sqlite3.connect(f"file:{XUI_DB}?mode=ro", uri=True)
+        try:
+            t, _ = template(db)
+        finally:
+            db.close()
+    for p in cfg["peers"]:
+        try:
+            if t is not None:
+                tag = relay_outbound(t, p)
+                o = next(x for x in t["outbounds"] if x.get("tag") == tag)
+                o = {k: o[k] for k in ("protocol", "settings", "streamSettings") if k in o}
+            else:
+                o = outbound(p)
+        except (ValueError, KeyError):
+            continue
+        found.append((p["name"], o))
+    return found
+
+
+def free_port():
+    with socket.socket() as s_:
+        s_.bind(("127.0.0.1", 0))
+        return s_.getsockname()[1]
+
+
+def transfer(port, url, fmt, data=None):
+    cmd = ["curl", "-s", "-o", "/dev/null", "--max-time", "10", "-x", f"socks5h://127.0.0.1:{port}",
+           "-w", fmt]
+    if data:
+        cmd += ["-H", "Expect:", "--data-binary", "@" + data]
+    return sh(*cmd, url).stdout.split()
+
+
+def run_speed(cfg):
+    """Temporary xray with one local proxy per outbound. x-ui is not touched."""
+    speed.update(rows=[], now="", error="")
+    try:
+        outs = test_outbounds(cfg)
+        if not outs:
+            raise ValueError("No outbound has a VLESS link yet")
+        exe = next(XUI_DIR + "/bin/" + n for n in os.listdir(XUI_DIR + "/bin")
+                   if n.startswith("xray-linux"))
+        for name, o in outs:
+            speed["now"] = name
+            port = free_port()
+            conf = {"log": {"loglevel": "none"},
+                    "inbounds": [{"listen": "127.0.0.1", "port": port, "protocol": "socks",
+                                  "settings": {}}],
+                    "outbounds": [o]}
+            with tempfile.NamedTemporaryFile("w", suffix=".json") as f, \
+                    tempfile.NamedTemporaryFile() as blob:
+                json.dump(conf, f)
+                f.flush()
+                blob.write(os.urandom(5_000_000))
+                blob.flush()
+                proc = subprocess.Popen([exe, "run", "-c", f.name],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                try:
+                    time.sleep(1.5)
+                    ping_ = transfer(port, TEST_PING, "%{http_code} %{time_total}")
+                    row = {"name": name, "ms": None, "down": 0, "up": 0}
+                    if ping_ and ping_[0] == "200":
+                        row["ms"] = round(float(ping_[1]) * 1000)
+                        down = transfer(port, TEST_DOWN, "%{speed_download}")
+                        up_ = transfer(port, TEST_UP, "%{speed_upload}", blob.name)
+                        row["down"] = round(float(down[0]) * 8 / 1e6, 1) if down else 0
+                        row["up"] = round(float(up_[0]) * 8 / 1e6, 1) if up_ else 0
+                    speed["rows"].append(row)
+                finally:
+                    proc.kill()
+                    proc.wait()
+        speed["rows"].sort(key=lambda x: -x["down"])
+    except Exception as e:
+        speed["error"] = str(e) or "Speed test failed"
+    speed["now"] = ""
+
+
+def speed_state():
+    th = speed["thread"]
+    return {"running": bool(th and th.is_alive()), "now": speed["now"],
+            "rows": speed["rows"], "error": speed["error"]}
+
+
+def speed_menu(cfg):
+    print("\nTesting each outbound (about 25 seconds each, uses up to ~30 MB each)...")
+    run_speed(cfg)
+    if speed["error"]:
+        return print(paint(speed["error"], 31))
+    rows = [f"{'Outbound':12}{'Download':>14}{'Upload':>14}{'Delay':>10}"]
+    for n, x in enumerate(speed["rows"]):
+        line = f"{x['name']:12}{str(x['down']) + ' Mbps':>14}{str(x['up']) + ' Mbps':>14}" \
+               f"{'failed' if x['ms'] is None else str(x['ms']) + ' ms':>10}"
+        rows.append(paint(line, 32) if n == 0 and x["down"] else line)
+    box("Speed test (fastest first)", rows)
+    best = speed["rows"][0]
+    if best["down"]:
+        print(f"Fastest outbound: {paint(best['name'], 32)}")
+        slow = [l["name"] for l in cfg["locations"] if l["via"] != best["name"]]
+        if slow:
+            print("Inbounds using another outbound:", ", ".join(slow))
+    print("Note: measured from Iran through each outbound to the internet, not to the target.")
+    ask("Press Enter to go back", optional=True)
+
+
 # ---------- menu actions ----------
 def join_commands(cfg):
     peers = cfg["peers"]
@@ -796,9 +911,9 @@ def setup_iran(cfg):
 
 def choose(title, items):
     """Numbered picker. Enter goes back."""
-    print("\n" + title)
-    for n, item in enumerate(items, 1):
-        print(f" {n}) {item}")
+    print()
+    box(title, [paint(str(n), "1;33") + f"  {item}" for n, item in enumerate(items, 1)]
+        + [paint("Enter = back", 90)])
     while True:
         v = ask("Number (Enter = back)")
         if v.isdigit() and 0 < int(v) <= len(items):
@@ -1036,7 +1151,7 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-all;back
 .empty{text-align:center;padding:30px 16px}
 </style></head><body><main id="app"></main><div id="veil" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div><div id="toast" role="status"></div><script>
 const T={fa:{pass:"رمز عبور",login:"ورود",logout:"خروج",home:"نقشه",locs:"اینباندها",relays:"اوتباندها",iran:"ایران دوم",tools:"تنظیمات",
-down:"دریافت",upl:"ارسال",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",ir:"ایران",map:"مسیر ترافیک",on:"وصل",off:"قطع",nodest:"اینباندی به این اوتباند روت نشده",
+down:"دریافت",upl:"ارسال",speed:"تست سرعت اوتباندها",h_speed:"سرعت هر اوتباند از ایران تا اینترنت (نه تا تارگت). هر کدام تا ۳۰ مگابایت مصرف می‌کند.",start:"شروع تست",testing:"در حال تست",fastest:"سریع‌ترین",failtest:"وصل نشد",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",ir:"ایران",map:"مسیر ترافیک",on:"وصل",off:"قطع",nodest:"اینباندی به این اوتباند روت نشده",
 add:"افزودن اینباند",editing:"ویرایش اینباند",name:"نام (انگلیسی)",addr:"آدرس تارگت",ports:"پورت‌ها، با کاما",via:"اوتباند",save:"ذخیره",del:"حذف",edit:"ویرایش",cancel:"انصراف",yes:"بله، انجام بده",
 h_locs:"اینباند تانل روی ایران: پورت‌ها، آدرس تارگت و اوتباندی که به آن روت می‌شود.",none:"هنوز اینباندی ندارید. اولین اینباند را اضافه کنید.",
 h_relays:"هر اوتباند از تانل GRE به یک سرور خارج وصل می‌شود.",addrelay:"افزودن اوتباند",ip:"IP عمومی سرور",link:"لینک VLESS این سرور (از پنل اصلی)",chlink:"تغییر لینک",cmds:"دستور نصب",h_cmds:"هر دستور را روی همان سرور خارج اجرا کنید.",ping:"پینگ",total:"مصرف",
@@ -1045,7 +1160,7 @@ s2:"۲. انتقال کاربرها به این سرور",h_s2:"رکورد دا�
 restart:"راه‌اندازی مجدد تانل‌ها",run:"روشن",stop:"خاموش",missing:"x-ui روی این سرور نصب نیست و تانل بدون آن کار نمی‌کند.",install:"نصب x-ui",installing:"در حال نصب… چند دقیقه طول می‌کشد.",failed:"نصب ناموفق بود. گزارش را ببینید.",creds:"ورود به پنل x-ui",apply:"اعمال تنظیمات روی x-ui",
 theme:"تم روشن / تیره",copy:"کپی",copied:"کپی شد",ok:"انجام شد",wait:"در حال انجام…",clash:"این پورت‌ها اینباند دیگری دارند. غیرفعال شوند؟",restartq:"تانل‌ها چند ثانیه قطع می‌شوند.",applyq:"x-ui ری‌استارت می‌شود و کاربرها چند ثانیه قطع می‌شوند."},
 en:{pass:"Password",login:"Sign in",logout:"Sign out",home:"Map",locs:"Inbounds",relays:"Outbounds",iran:"Second Iran",tools:"Settings",
-down:"Received",upl:"Sent",cpu:"CPU",mem:"Memory",disk:"Disk",ir:"Iran",map:"Traffic paths",on:"Up",off:"Down",nodest:"No inbound is routed to this outbound",
+down:"Received",upl:"Sent",speed:"Outbound speed test",h_speed:"Speed of each outbound from Iran to the internet (not to the target). Uses up to 30 MB each.",start:"Start test",testing:"Testing",fastest:"Fastest",failtest:"failed",cpu:"CPU",mem:"Memory",disk:"Disk",ir:"Iran",map:"Traffic paths",on:"Up",off:"Down",nodest:"No inbound is routed to this outbound",
 add:"Add inbound",editing:"Edit inbound",name:"Name",addr:"Target address",ports:"Ports, comma separated",via:"Outbound",save:"Save",del:"Delete",edit:"Edit",cancel:"Cancel",yes:"Yes, do it",
 h_locs:"Tunnel inbounds on Iran: ports, target address and the outbound they route to.",none:"No inbounds yet. Add your first one.",
 h_relays:"Each outbound reaches a foreign server over a GRE tunnel.",addrelay:"Add outbound",ip:"Server public IP",link:"VLESS link of this server (from main panel)",chlink:"Change link",cmds:"Install commands",h_cmds:"Run each command on that foreign server.",ping:"Ping",total:"Usage",
@@ -1091,6 +1206,11 @@ sheet(`<h2>${t(i<0?"add":"editing")}</h2>${field("ln","name","text",l.name)}${fi
 async function delLoc(i){const n=S.locations[i].name;if(await ask(t("del")+" "+n+"?"))run(null,"delete",{name:n})}
 function linkSheet(i){const n=S.peers[i].name;sheet(`<h2>${t("chlink")}: ${esc(n)}</h2>${field("kl","link")}<button class="pri w" onclick="run(this,'link',{name:S.peers[${i}].name,link:val('kl')})">${t("save")}</button>`)}
 function relaySheet(){sheet(`<h2>${t("addrelay")}</h2>${field("rn","name")}${field("ri","ip")}${field("rl","link")}<button class="pri w" onclick="run(this,'relay',{name:val('rn'),ip:val('ri'),link:val('rl')})">${t("save")}</button>`)}
+async function speedPoll(){let x;try{x=await api("speed")}catch(e){return}if(!$("sp"))return;
+$("sp").innerHTML=x.rows.map((r,i)=>`<div class="dest"><div class="grow"><b>${esc(r.name)}</b> ${!x.running&&i==0&&r.down?`<span class="pill ok">${t("fastest")}</span>`:""}</div>
+<small class="ltr">${r.ms==null?t("failtest"):"↓ "+r.down+"  ↑ "+r.up+" Mbps · "+r.ms+" ms"}</small></div>`).join("")+(x.running?`<p>${t("testing")} ${esc(x.now)}…</p>`:x.error?`<p class="bad">${esc(x.error)}</p>`:"");
+if(x.running)setTimeout(speedPoll,2000)}
+function speedSheet(){sheet(`<h2>${t("speed")}</h2><p>${t("h_speed")}</p><button class="pri w" onclick="api('speed_start').then(speedPoll).catch(e=>toast(e.message,true))">${t("start")}</button><div id="sp"></div>`);speedPoll()}
 function cmdSheet(){sheet(`<h2>${t("cmds")}</h2><p>${t("h_cmds")}</p>${output("oc")}`);run(null,"commands",{},"oc")}
 async function confirmRun(a,q,d){if(await ask(t(q)))run(null,a,d)}
 async function dns(){const d={token:val("dt"),zone:val("dz"),name:val("dn")};if(await ask(t("switch")+"?"))run(null,"dns",d)}
@@ -1109,7 +1229,7 @@ locs:()=>`<p>${t("h_locs")}</p>${S.locations.map((l,i)=>`<div class="card row"><
 <button class="ic" aria-label="${t("edit")}" onclick="locSheet(${i})">${icon("edit")}</button><button class="ic bad" aria-label="${t("del")}" onclick="delLoc(${i})">${icon("del")}</button></div>`).join("")||`<div class="card empty">${t("none")}</div>`}${addBtn("add","locSheet(-1)")}`,
 relays:()=>`<p>${t("h_relays")}</p>${S.peers.map((p,i)=>`<div class="card"><div class="row"><div><h2>${esc(p.name)}</h2><small class="ltr">${esc(p.ip)}</small></div>${pill(p.up)}</div>
 <div class="row" style="margin-top:10px"><small>${t("ping")} <span class="ltr">${p.ms==null?"—":Math.round(p.ms)+" ms"}</span></small><small>${t("total")} <span class="ltr">${size(p.rx+p.tx)}</span></small><button onclick="linkSheet(${i})">${t("chlink")}</button></div></div>`).join("")}
-<button class="w" onclick="cmdSheet()">${t("cmds")}</button>${addBtn("addrelay","relaySheet()")}`,
+<button class="w" onclick="speedSheet()">${t("speed")}</button><button class="w" onclick="cmdSheet()">${t("cmds")}</button>${addBtn("addrelay","relaySheet()")}`,
 iran:()=>`<div class="card"><h2>${t("s1")}</h2><p>${t("h_s1")}</p>${field("oi","otherip","text",S.other)}<button class="pri w" onclick="run(this,'iran2',{ip:val('oi')},'oe')">${t("export")}</button>${output("oe")}</div>
 <div class="card"><h2>${t("s2")}</h2><p>${t("h_s2")}</p>${field("dt","token","password")}${field("dz","zone")}${field("dn","record")}<button class="pri w" onclick="dns()">${t("switch")}</button></div>`,
 tools:()=>`${xuiCard()}${S.xui.installed?`<div class="card"><div class="row"><h2>x-ui</h2><span class="pill ${S.xui.active?"ok":"bad"}">${t(S.xui.active?"run":"stop")}</span></div>
@@ -1200,6 +1320,13 @@ def web_action(name, d):
         p["link"] = text("link")
         p.pop("outbound", None)
         return commit_xui(cfg, d)
+    if name == "speed_start":
+        if not speed_state()["running"]:
+            speed["thread"] = threading.Thread(target=run_speed, args=(cfg,), daemon=True)
+            speed["thread"].start()
+        return {}
+    if name == "speed":
+        return speed_state()
     if name == "relay" and cfg.get("mode") == "view":
         view_add_relay(cfg, text("name").lower(), check_ip(text("ip")), text("link"))
         return {}
@@ -1456,21 +1583,51 @@ def quick(ip):
     return sh("ping", "-c", "1", "-W", "1", ip).returncode == 0
 
 
+def width(text):
+    return len(re.sub(r"\033\[[0-9;]*m", "", text))
+
+
+def box(title, rows):
+    inner = max([width(title) + 2] + [width(x) for x in rows] + [52])
+    print(paint("╭─ ", 36) + paint(title, "1;36") + paint(" " + "─" * (inner - width(title) - 1) + "╮", 36))
+    for row in rows:
+        print(paint("│ ", 36) + row + " " * (inner - width(row)) + paint(" │", 36))
+    print(paint("╰" + "─" * (inner + 2) + "╯", 36))
+
+
+def state_mark(ok):
+    return paint("● UP  ", 32) if ok else paint("● DOWN", 31)
+
+
 def header(cfg):
-    print("\n" + paint(f"===== gretun {VERSION} =====", 36))
+    print()
     if not cfg:
-        return print("This server is not set up yet.")
+        return box(f"gretun {VERSION}", ["This server is not set up yet."])
     if cfg["role"] == "foreign":
-        print("Role: foreign server")
-        for i, ip in enumerate(cfg["irans"], 1):
-            if ip:
-                print(f"  Iran {i}  {ip:16} {dot(quick(link_ips(cfg['id'], i)[0]))}")
-        return
-    print(f"Role: Iran #{cfg['index']}   x-ui: {sh('systemctl', 'is-active', 'x-ui').stdout.strip()}")
-    for p in cfg["peers"]:
-        print(f"  out {p['name']:10} {p['ip']:16} {dot(quick(target(p)))}")
+        rows = [f"{'Iran':8}{'IP':18}Tunnel"]
+        rows += [f"{i:<8}{ip:18}{state_mark(quick(link_ips(cfg['id'], i)[0]))}"
+                 for i, ip in enumerate(cfg["irans"], 1) if ip]
+        return box(f"gretun {VERSION} · foreign server", rows)
+    active = sh("systemctl", "is-active", "x-ui").stdout.strip() == "active"
+    box(f"gretun {VERSION}", [f"Server : Iran #{cfg['index']}",
+                             "x-ui   : " + (paint("running", 32) if active else paint("stopped", 31))])
+    rows = [f"{'Name':12}{'Server IP':18}Tunnel"]
+    rows += [f"{p['name']:12}{p['ip']:18}{state_mark(quick(target(p)))}" for p in cfg["peers"]]
+    box("Outbounds (tunnels to foreign servers)", rows)
+    rows = [f"{'Name':12}{'Target':18}{'Outbound':10}Ports"]
     for l in cfg["locations"]:
-        print("  " + describe(l))
+        rows.append(f"{l['name']:12}{l['address']:18}{l['via']:10}{','.join(map(str, l['ports']))}")
+    box("Inbounds (what users connect to)", rows if cfg["locations"] else ["None yet."])
+
+
+HINTS = {
+    "Mini App (web panel)": "open the panel in a browser",
+    "Inbounds": "add, edit, remove ports",
+    "Outbounds": "add a server, change VLESS link",
+    "Speed test": "find the fastest outbound",
+    "Second Iran & switching": "backup server, move users",
+    "Tools": "restart, update, uninstall",
+}
 
 
 def submenu(title, entries):
@@ -1500,6 +1657,7 @@ def entries_for(cfg):
     return [("Mini App (web panel)", lambda c: submenu("Mini App", app)),
             ("Inbounds", lambda c: submenu("Inbounds", locations)),
             ("Outbounds", lambda c: submenu("Outbounds", relays)),
+            ("Speed test", speed_menu),
             ("Second Iran & switching", lambda c: submenu("Second Iran", backup)),
             ("Tools", lambda c: submenu("Tools", tools))]
 
@@ -1519,10 +1677,9 @@ def main():
             cfg = load()
             header(cfg)
             entries = entries_for(cfg)
-            print()
-            for n, (label, _) in enumerate(entries, 1):
-                print(f" {n}) {label}")
-            print(" 0) Exit      (Enter = refresh)")
+            rows = [paint(f"{n}", "1;33") + f"  {label:26}" + paint(HINTS.get(label, ""), 90)
+                    for n, (label, _) in enumerate(entries, 1)]
+            box("Menu", rows + [paint("0", "1;33") + "  Exit" + " " * 22 + paint("Enter = refresh", 90)])
             v = ask("Choose", optional=True)
             if v == "0":
                 return
