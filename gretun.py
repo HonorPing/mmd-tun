@@ -4,7 +4,7 @@ import base64, contextlib, hashlib, hmac, http.server, io, ipaddress, json, os, 
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -262,6 +262,21 @@ def write_db(cfg, replace_ports=False):
     db = sqlite3.connect(XUI_DB, timeout=20)
     try:
         cols = [r[1] for r in db.execute("PRAGMA table_info(inbounds)")]
+        # inbounds adopted by Import stay as they are (name, counters, limits)
+        have = {r[0]: r[1] for r in db.execute("SELECT tag, port FROM inbounds")}
+        adopted = {int(k): v for k, v in cfg.get("adopted", {}).items() if have.get(v) == int(k)}
+        mine = [x for x in ins if x["port"] in adopted]
+        ins = [x for x in ins if x["port"] not in adopted]
+        for x in mine:
+            tag = adopted[x["port"]]
+            st = json.loads(db.execute("SELECT settings FROM inbounds WHERE tag=?", (tag,)).fetchone()[0])
+            address = x["settings"]["address"]
+            if (st.get("rewriteAddress") or st.get("address")) != address:
+                st["rewriteAddress" if "rewriteAddress" in st else "address"] = address
+                db.execute("UPDATE inbounds SET settings=? WHERE tag=?", (json.dumps(st), tag))
+            for rule in rules:
+                if rule["inboundTag"] == [x["tag"]]:
+                    rule["inboundTag"] = [tag]
         ports = [x["port"] for x in ins]
         marks = ",".join("?" * len(ports))
         clash = db.execute(
@@ -290,8 +305,12 @@ def write_db(cfg, replace_ports=False):
         routing = t.setdefault("routing", {})
         keep = [r for r in routing.get("rules", [])
                 if not r.get("outboundTag", "").startswith("gt-out-")]
-        api = [r for r in keep if r.get("outboundTag") == "api"]
-        routing["rules"] = api + rules + [r for r in keep if r not in api]
+        # go right before the old rules of the adopted inbounds, so block rules stay first
+        tags = set(adopted.values())
+        at = next((n for n, r in enumerate(keep) if tags & set(r.get("inboundTag") or [])), None)
+        if at is None:
+            at = 1 + max([n for n, r in enumerate(keep) if r.get("outboundTag") == "api"], default=-1)
+        routing["rules"] = keep[:at] + rules + keep[at:]
         value = json.dumps(t, indent=2)
         if exists:
             db.execute("UPDATE settings SET value=? WHERE key='xrayTemplateConfig'", (value,))
@@ -375,6 +394,7 @@ def scan():
         for tag in rule.get("inboundTag") or []:
             route.setdefault(tag, rule.get("outboundTag"))
     peers, locations, net, skipped, local = {}, [], {}, [], ""
+    adopted = {}
     names = gre_names()
     for tag, port, raw in rows:
         st, o = json.loads(raw), outs.get(route.get(tag))
@@ -402,8 +422,9 @@ def scan():
                    "address": address, "ports": [], "via": via}
             locations.append(loc)
         loc["ports"].append(port)
+        adopted[str(port)] = tag
         net[str(port)] = st.get("allowedNetwork") or st.get("network") or "tcp"
-    return local, list(peers.values()), locations, net, skipped
+    return local, list(peers.values()), locations, net, skipped, adopted
 
 
 def listening(ip, port):
@@ -416,7 +437,7 @@ def import_existing(cfg):
     if not cfg.get("pending"):
         if cfg:
             return print("This server is already set up.")
-        local, peers, locations, net, skipped = scan()
+        local, peers, locations, net, skipped, adopted = scan()
         if not peers:
             return print("Found no tunnel inbound routed to a VLESS outbound over GRE.")
         print("\nRelays:")
@@ -430,8 +451,10 @@ def import_existing(cfg):
         if ask("Is this correct? (y/n)", "n") != "y":
             return
         cfg = {"role": "iran", "index": 1, "pending": True, "peers": peers,
-               "locations": locations, "net": net,
+               "locations": locations, "net": net, "adopted": adopted,
                "irans": [local, ask_ip("Second Iran IP", True)]}
+    if "adopted" not in cfg:  # import started with an older version
+        cfg["adopted"] = scan()[5]
     install(cfg)  # new tunnels next to the old ones; x-ui is not touched yet
     join_commands(cfg)
     ask("\nRun the commands above, then press Enter", optional=True)
@@ -440,7 +463,7 @@ def import_existing(cfg):
     if bad:
         return print(f"No connection through: {', '.join(bad)}. x-ui was not changed; "
                      "choose Import again to retry.")
-    print("New tunnels work. Old inbounds on these ports will be disabled.")
+    print("New tunnels work. Your inbounds stay as they are; only their route changes.")
     if ask("Switch x-ui to gretun now? (y/n)", "n") != "y":
         return
     apply(cfg, replace=True)
