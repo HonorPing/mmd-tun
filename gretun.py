@@ -4,7 +4,7 @@ import base64, contextlib, hashlib, hmac, http.server, io, ipaddress, json, os, 
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -73,6 +73,9 @@ def ask(prompt, default="", optional=False):
     v = input(f"{prompt}{f' [{default}]' if default else ''}: ").strip() or default
     if not v and not optional:
         raise Back
+    if v.startswith("{"):
+        while v.count("{") > v.count("}"):
+            v += input()
     return v
 
 
@@ -155,7 +158,25 @@ def ping(ip):
 
 
 # ---------- x-ui ----------
+def parse_json_outbound(text, address):
+    """An x-ui / Xray outbound JSON; its server address is replaced by the tunnel IP."""
+    try:
+        o = json.loads(text)
+        if o.get("protocol") != "vless":
+            raise ValueError("The outbound JSON must have protocol vless")
+        o = {k: o[k] for k in ("protocol", "settings", "streamSettings", "mux") if k in o}
+        server = server_of(o)
+        if not server.get("port"):
+            raise ValueError("The outbound JSON has no port")
+        server["address"] = address
+    except (json.JSONDecodeError, KeyError, IndexError, TypeError, AttributeError):
+        raise ValueError("Not a valid outbound JSON")
+    return o
+
+
 def parse_vless(link, address):
+    if link.strip().startswith("{"):
+        return parse_json_outbound(link, address)
     u = urllib.parse.urlsplit(link.strip())
     if u.scheme != "vless" or not u.username or not u.port:
         raise ValueError("Not a valid vless:// link")
@@ -662,7 +683,13 @@ def add_outbound(cfg, name, link):
     o = dict(parse_vless(link, peer["addr"]), tag="out-" + name)
 
     def change(db, t):
-        t["outbounds"] = [x for x in t.get("outbounds", []) if x.get("tag") != o["tag"]] + [o]
+        try:
+            o["tag"] = relay_outbound(t, peer)
+        except ValueError:
+            pass
+        outs = t.setdefault("outbounds", [])
+        at = next((n for n, x in enumerate(outs) if x.get("tag") == o["tag"]), len(outs))
+        outs[at:at + 1] = [o]
 
     edit_db(change)
 
@@ -872,7 +899,7 @@ def setup_iran(cfg):
     if cfg.get("mode") == "view":
         name = ask("Outbound name, e.g. fi").lower()
         ip = ask_ip("Foreign server public IP")
-        view_add_relay(cfg, name, ip, ask("VLESS link"))
+        view_add_relay(cfg, name, ip, ask("VLESS link or outbound JSON"))
         join_commands(cfg)
         return ask("\nRun the command above on that server, then press Enter", optional=True)
     if not cfg:
@@ -898,7 +925,7 @@ def setup_iran(cfg):
     for p in cfg["peers"]:
         print(f"{p['name']}: tunnel {'OK' if ping(vip(p['id'])) else 'NOT responding'}")
         while not (p["link"] or p.get("outbound")):
-            link = ask(f"VLESS link for {p['name']}")
+            link = ask(f"VLESS link or outbound JSON for {p['name']}")
             try:
                 parse_vless(link, vip(p["id"]))
                 p["link"] = link
@@ -978,9 +1005,9 @@ def remove_location(cfg):
 def change_link(cfg):
     if cfg.get("mode") == "view":
         p = cfg["peers"][choose("Add the VLESS link of:", [x["name"] for x in cfg["peers"]])]
-        return add_outbound(cfg, p["name"], ask("VLESS link"))
+        return add_outbound(cfg, p["name"], ask("VLESS link or outbound JSON"))
     p = cfg["peers"][choose("Change the VLESS link of:", [x["name"] for x in cfg["peers"]])]
-    link = ask("New VLESS link")
+    link = ask("New VLESS link or outbound JSON")
     parse_vless(link, vip(p["id"]))
     p["link"] = link
     p.pop("outbound", None)
@@ -1143,7 +1170,7 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke
 .pill{font-size:12px;border-radius:99px;padding:2px 10px;background:color-mix(in srgb,currentColor 14%,transparent);white-space:nowrap}.ok{color:var(--ok)}
 nav{position:fixed;bottom:calc(12px + env(safe-area-inset-bottom));left:12px;right:12px;max-width:612px;margin:auto;display:flex;gap:4px;padding:6px;background:var(--s1);border:1px solid var(--ln);border-radius:20px;box-shadow:0 10px 30px #0006}
 nav button{flex:1;display:flex;flex-direction:column;align-items:center;background:none;color:var(--mu);font-size:11px;padding:6px 2px}nav button.on{background:var(--ac);color:var(--on);font-weight:700}
-label{display:block;margin-top:12px;font-size:13px;color:var(--mu)}input,select{width:100%;padding:12px;margin-top:4px;border:1px solid var(--ln);border-radius:12px;background:var(--bg);color:var(--tx);font:inherit;direction:ltr}
+label{display:block;margin-top:12px;font-size:13px;color:var(--mu)}textarea{min-height:120px;resize:vertical;font-size:12px}input,select,textarea{width:100%;padding:12px;margin-top:4px;border:1px solid var(--ln);border-radius:12px;background:var(--bg);color:var(--tx);font:inherit;direction:ltr}
 #veil{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end;justify-content:center;z-index:5}
 #sheet{width:100%;max-width:640px;max-height:88vh;overflow:auto;background:var(--s1);border-radius:24px 24px 0 0;padding:18px 18px calc(22px + env(safe-area-inset-bottom));animation:rise .2s ease-out}@keyframes rise{from{transform:translateY(40px)}}
 pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-all;background:var(--bg);padding:12px;border-radius:12px;font-size:11px;max-height:220px;overflow:auto}pre:empty{display:none}
@@ -1154,7 +1181,7 @@ const T={fa:{pass:"رمز عبور",login:"ورود",logout:"خروج",home:"ن�
 down:"دریافت",upl:"ارسال",speed:"تست سرعت اوتباندها",h_speed:"سرعت هر اوتباند از ایران تا اینترنت (نه تا تارگت). هر کدام تا ۳۰ مگابایت مصرف می‌کند.",start:"شروع تست",testing:"در حال تست",fastest:"سریع‌ترین",failtest:"وصل نشد",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",ir:"ایران",map:"مسیر ترافیک",on:"وصل",off:"قطع",nodest:"اینباندی به این اوتباند روت نشده",
 add:"افزودن اینباند",editing:"ویرایش اینباند",name:"نام (انگلیسی)",addr:"آدرس تارگت",ports:"پورت‌ها، با کاما",via:"اوتباند",save:"ذخیره",del:"حذف",edit:"ویرایش",cancel:"انصراف",yes:"بله، انجام بده",
 h_locs:"اینباند تانل روی ایران: پورت‌ها، آدرس تارگت و اوتباندی که به آن روت می‌شود.",none:"هنوز اینباندی ندارید. اولین اینباند را اضافه کنید.",
-h_relays:"هر اوتباند از تانل GRE به یک سرور خارج وصل می‌شود.",addrelay:"افزودن اوتباند",ip:"IP عمومی سرور",link:"لینک VLESS این سرور (از پنل اصلی)",chlink:"تغییر لینک",cmds:"دستور نصب",h_cmds:"هر دستور را روی همان سرور خارج اجرا کنید.",ping:"پینگ",total:"مصرف",
+h_relays:"هر اوتباند از تانل GRE به یک سرور خارج وصل می‌شود.",addrelay:"افزودن اوتباند",ip:"IP عمومی سرور",link:"لینک VLESS یا JSON اوتباند این سرور",chlink:"تغییر کانفیگ",cmds:"دستور نصب",h_cmds:"هر دستور را روی همان سرور خارج اجرا کنید.",ping:"پینگ",total:"مصرف",
 s1:"۱. آماده کردن ایران دوم",h_s1:"دستورها را روی سرورهای خارج و کد را روی ایران دوم (Copy setup) وارد کنید. کد محرمانه است.",otherip:"IP ایران دیگر",export:"ساخت کد",
 s2:"۲. انتقال کاربرها به این سرور",h_s2:"رکورد دامنه به IP همین سرور تغییر می‌کند. اگر قبلاً ذخیره شده، خالی بگذارید.",token:"توکن کلادفلر",zone:"دامنه اصلی",record:"رکورد کامل",switch:"انتقال به این سرور",
 restart:"راه‌اندازی مجدد تانل‌ها",run:"روشن",stop:"خاموش",missing:"x-ui روی این سرور نصب نیست و تانل بدون آن کار نمی‌کند.",install:"نصب x-ui",installing:"در حال نصب… چند دقیقه طول می‌کشد.",failed:"نصب ناموفق بود. گزارش را ببینید.",creds:"ورود به پنل x-ui",apply:"اعمال تنظیمات روی x-ui",
@@ -1163,7 +1190,7 @@ en:{pass:"Password",login:"Sign in",logout:"Sign out",home:"Map",locs:"Inbounds"
 down:"Received",upl:"Sent",speed:"Outbound speed test",h_speed:"Speed of each outbound from Iran to the internet (not to the target). Uses up to 30 MB each.",start:"Start test",testing:"Testing",fastest:"Fastest",failtest:"failed",cpu:"CPU",mem:"Memory",disk:"Disk",ir:"Iran",map:"Traffic paths",on:"Up",off:"Down",nodest:"No inbound is routed to this outbound",
 add:"Add inbound",editing:"Edit inbound",name:"Name",addr:"Target address",ports:"Ports, comma separated",via:"Outbound",save:"Save",del:"Delete",edit:"Edit",cancel:"Cancel",yes:"Yes, do it",
 h_locs:"Tunnel inbounds on Iran: ports, target address and the outbound they route to.",none:"No inbounds yet. Add your first one.",
-h_relays:"Each outbound reaches a foreign server over a GRE tunnel.",addrelay:"Add outbound",ip:"Server public IP",link:"VLESS link of this server (from main panel)",chlink:"Change link",cmds:"Install commands",h_cmds:"Run each command on that foreign server.",ping:"Ping",total:"Usage",
+h_relays:"Each outbound reaches a foreign server over a GRE tunnel.",addrelay:"Add outbound",ip:"Server public IP",link:"VLESS link or outbound JSON of this server",chlink:"Change config",cmds:"Install commands",h_cmds:"Run each command on that foreign server.",ping:"Ping",total:"Usage",
 s1:"1. Prepare the second Iran",h_s1:"Run the commands on the foreign servers, then paste the code on the second Iran (Copy setup). The code is secret.",otherip:"Other Iran IP",export:"Make code",
 s2:"2. Move users to this server",h_s2:"Points the DNS record to this server. Leave empty if already saved.",token:"Cloudflare token",zone:"Zone",record:"Full record",switch:"Switch to this server",
 restart:"Restart tunnels",run:"Running",stop:"Stopped",missing:"x-ui is not installed and the tunnel needs it.",install:"Install x-ui",installing:"Installing… this takes a few minutes.",failed:"Install failed. See the log.",creds:"x-ui panel sign-in",apply:"Apply settings to x-ui",
@@ -1197,6 +1224,7 @@ function go(x){tab=x;draw();scrollTo(0,0)}
 function setLang(){lang=lang=="fa"?"en":"fa";try{localStorage.lang=lang}catch(e){}draw()}
 function setTheme(){theme=theme=="dark"?"light":"dark";try{localStorage.theme=theme}catch(e){}draw()}
 const field=(id,label,type="text",v="")=>`<label>${t(label)}<input id="${id}" type="${type}" value="${esc(v)}" autocapitalize="off" autocomplete="off"></label>`;
+const area=(id,label)=>`<label>${t(label)}<textarea id="${id}" dir="ltr" spellcheck="false" autocapitalize="off" placeholder="vless://…  /  { &quot;protocol&quot;: &quot;vless&quot;, … }"></textarea></label>`;
 const pill=ok=>`<span class="pill ${ok?"ok":"bad"}">${t(ok?"on":"off")}</span>`;
 const chips=ports=>ports.map(p=>`<span class="chip">${p}</span>`).join("");
 function locSheet(i){const l=S.locations[i]||{name:"",address:"",ports:[],via:S.peers[0].name};
@@ -1204,8 +1232,8 @@ sheet(`<h2>${t(i<0?"add":"editing")}</h2>${field("ln","name","text",l.name)}${fi
 <label>${t("via")}<select id="lv">${S.peers.map(p=>`<option ${p.name==l.via?"selected":""}>${esc(p.name)}</option>`).join("")}</select></label>
 <button class="pri w" onclick="run(this,'location',{name:val('ln'),address:val('la'),ports:val('lp'),via:val('lv')})">${t("save")}</button>`)}
 async function delLoc(i){const n=S.locations[i].name;if(await ask(t("del")+" "+n+"?"))run(null,"delete",{name:n})}
-function linkSheet(i){const n=S.peers[i].name;sheet(`<h2>${t("chlink")}: ${esc(n)}</h2>${field("kl","link")}<button class="pri w" onclick="run(this,'link',{name:S.peers[${i}].name,link:val('kl')})">${t("save")}</button>`)}
-function relaySheet(){sheet(`<h2>${t("addrelay")}</h2>${field("rn","name")}${field("ri","ip")}${field("rl","link")}<button class="pri w" onclick="run(this,'relay',{name:val('rn'),ip:val('ri'),link:val('rl')})">${t("save")}</button>`)}
+function linkSheet(i){const n=S.peers[i].name;sheet(`<h2>${t("chlink")}: ${esc(n)}</h2>${area("kl","link")}<button class="pri w" onclick="run(this,'link',{name:S.peers[${i}].name,link:val('kl')})">${t("save")}</button>`)}
+function relaySheet(){sheet(`<h2>${t("addrelay")}</h2>${field("rn","name")}${field("ri","ip")}${area("rl","link")}<button class="pri w" onclick="run(this,'relay',{name:val('rn'),ip:val('ri'),link:val('rl')})">${t("save")}</button>`)}
 async function speedPoll(){let x;try{x=await api("speed")}catch(e){return}if(!$("sp"))return;
 $("sp").innerHTML=x.rows.map((r,i)=>`<div class="dest"><div class="grow"><b>${esc(r.name)}</b> ${!x.running&&i==0&&r.down?`<span class="pill ok">${t("fastest")}</span>`:""}</div>
 <small class="ltr">${r.ms==null?t("failtest"):"↓ "+r.down+"  ↑ "+r.up+" Mbps · "+r.ms+" ms"}</small></div>`).join("")+(x.running?`<p>${t("testing")} ${esc(x.now)}…</p>`:x.error?`<p class="bad">${esc(x.error)}</p>`:"");
