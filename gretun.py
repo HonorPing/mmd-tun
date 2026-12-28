@@ -4,7 +4,7 @@ import base64, contextlib, hashlib, hmac, http.server, io, ipaddress, json, os, 
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "3.1.0"
+VERSION = "3.2.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -244,15 +244,17 @@ def template(db):
 def build(cfg):
     outs = []
     for p in cfg["peers"]:
-        if not has_out(p):
+        if not has_out(p) or not (p.get("relay") or p.get("link")
+                                  or any(l["via"] == p["name"] for l in cfg["locations"])):
             continue
         o = outbound(p)
         o["tag"] = "gt-out-" + p["name"]
         outs.append(o)
-    if any(l["via"] == "direct" for l in cfg["locations"]):
-        outs.append({"protocol": "freedom", "tag": "gt-out-direct"})
     ins, rules, seen = [], [], set()
+    by_relay = {}
     for loc in cfg["locations"]:
+        if loc["via"] == "direct":  # no relay chosen yet: nothing is created for it
+            continue
         for port in loc["ports"]:
             if port in seen:
                 raise ValueError(f"Port {port} is used by two inbounds")
@@ -265,8 +267,11 @@ def build(cfg):
                         "followRedirect": False}
             ins.append({"remark": f"gt-{loc['name']}-{port}", "port": port,
                         "tag": tag, "settings": settings})
-            rules.append({"type": "field", "inboundTag": [tag],
-                          "outboundTag": "gt-out-" + loc["via"]})
+            if loc["via"] not in by_relay:  # one routing rule per relay
+                by_relay[loc["via"]] = {"type": "field", "inboundTag": [],
+                                        "outboundTag": "gt-out-" + loc["via"]}
+                rules.append(by_relay[loc["via"]])
+            by_relay[loc["via"]]["inboundTag"].append(tag)
     return ins, outs, rules
 
 
@@ -307,8 +312,7 @@ def write_db(cfg, replace_ports=False):
                 st["rewriteAddress" if "rewriteAddress" in st else "address"] = address
                 db.execute("UPDATE inbounds SET settings=? WHERE tag=?", (json.dumps(st), tag))
             for rule in rules:
-                if rule["inboundTag"] == [x["tag"]]:
-                    rule["inboundTag"] = [tag]
+                rule["inboundTag"] = [tag if i == x["tag"] else i for i in rule["inboundTag"]]
         ports = [x["port"] for x in ins]
         marks = ",".join("?" * len(ports))
         clash = db.execute(
@@ -974,21 +978,21 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-all;back
 #toast{position:fixed;top:12px;left:12px;right:12px;max-width:480px;margin:auto;background:var(--tx);color:var(--bg);border-radius:12px;padding:10px 16px;z-index:9;white-space:pre-line}#toast:empty{display:none}#toast.err{background:var(--bad);color:#fff}
 </style></head><body><main id="app"></main><div id="veil" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div><div id="toast" role="status"></div><script>
 const T={fa:{pass:"رمز عبور",login:"ورود",logout:"خروج",map:"نقشه",servers:"سرورها",relays:"واسطه‌ها",settings:"تنظیمات",
-add:"ایجاد تانل",name:"نام سرور (انگلیسی)",ip:"IP سرور خارج",sshu:"یوزر SSH",sshp:"رمز SSH (ذخیره نمی‌شود)",sshport:"پورت SSH",ports:"پورت‌ها، با کاما",h_add:"تانل روی هر دو طرف و تنظیم x-ui خودکار انجام می‌شود. اگر رمز را خالی بگذارید، دستور نصب دستی می‌گیرید.",
-h_servers:"سرورهای خارج شما و پورت‌هایشان.",h_relays:"واسطه یعنی ترافیک یک لوکیشن از سرور دیگری رد شود (مثلاً آلمان از ترکیه).",addrelay:"تعریف واسطه",which:"این کانفیگ مال کدام سرور است",cfg:"لینک VLESS یا JSON (از پنل اصلی، مال همین سرور)",keep:"کانفیگ فعلی بماند",existing:"کانفیگ‌های موجود x-ui",newone:"— کانفیگ جدید —",members:"کدام لوکیشن‌ها از این واسطه رد شوند",needserver:"اول یک تانل ایجاد کنید.",norelay:"هنوز واسطه‌ای ندارید. همه مستقیم وصل می‌شوند.",
-direct:"مستقیم",via:"از طریق",on:"وصل",off:"قطع",tunnels:"تانل برقرار",nothing:"هنوز تانلی نیست",allok:"همه‌چیز وصل است",some:"بعضی تانل‌ها قطع‌اند",two:"دو قدم تا اولین تانل",t1:"سرور خارج را اضافه کنید",t2:"اگر لازم بود واسطه تعریف کنید",h_t2:"اگر سروری مستقیم سرعت خوبی نمی‌دهد.",
+add:"ایجاد تانل",name:"نام سرور (انگلیسی)",ip:"IP سرور خارج",sshu:"یوزر SSH",sshp:"رمز SSH (ذخیره نمی‌شود)",sshport:"پورت SSH",ports:"پورت‌ها، با کاما",h_add:"تانل روی هر دو طرف ساخته می‌شود و پورت‌ها بعد از انتخاب واسطه فعال می‌شوند. اگر رمز را خالی بگذارید، دستور نصب دستی می‌گیرید.",
+h_servers:"سرورهای خارج شما و پورت‌هایشان.",h_relays:"واسطه کانفیگ VLESS یک سرور خارج است. هر تانل از یکی از واسطه‌ها می‌رود.",addrelay:"تعریف واسطه",which:"این کانفیگ مال کدام سرور است",cfg:"لینک VLESS یا JSON (از پنل اصلی، مال همین سرور)",keep:"کانفیگ فعلی بماند",existing:"کانفیگ‌های موجود x-ui",newone:"— کانفیگ جدید —",members:"کدام لوکیشن‌ها از این واسطه رد شوند",needserver:"اول یک تانل ایجاد کنید.",norelay:"هنوز واسطه‌ای ندارید. همه مستقیم وصل می‌شوند.",
+direct:"مستقیم",via:"از طریق",on:"وصل",off:"قطع",tunnels:"تانل برقرار",nothing:"هنوز تانلی نیست",allok:"همه‌چیز وصل است",some:"بعضی تانل‌ها قطع‌اند",two:"دو قدم تا اولین تانل",t1:"سرور خارج را اضافه کنید",t2:"واسطه تعریف کنید",h_t2:"هر تانل باید از یک واسطه (VLESS یک سرور خارج) برود.",
 editports:"پورت‌ها",edit:"ویرایش",del:"حذف",save:"ذخیره",cancel:"انصراف",yes:"بله",delq:"پورت‌های این سرور غیرفعال و تانلش حذف شود؟",connect:"ساخت دوباره تانل",noports:"بدون پورت",
-down:"دریافت",upl:"ارسال",s_one:"۱. واسطه‌ها",s_two:"۲. هر تانل از کدام واسطه برود",h_one:"سرور را انتخاب کنید و کانفیگ VLESS همان سرور را بدهید. مسیر تانل‌ها را بعداً در بخش ۲ انتخاب می‌کنید.",delrelay:"این واسطه حذف شود؟ تانل‌های آن مستقیم می‌شوند.",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",
+down:"دریافت",upl:"ارسال",s_one:"۱. واسطه‌ها",s_two:"۲. هر تانل از کدام واسطه برود",h_one:"سرور را انتخاب کنید و کانفیگ VLESS همان سرور را بدهید. مسیر تانل‌ها را بعداً در بخش ۲ انتخاب می‌کنید.",delrelay:"این واسطه حذف شود؟ تانل‌های آن تا انتخاب واسطهٔ دیگر غیرفعال می‌شوند.",nor:"واسطه انتخاب نشده (غیرفعال)",pick:"انتخاب واسطه",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",
 xmissing:"x-ui روی این سرور نصب نیست.",install:"نصب x-ui",installing:"در حال نصب، چند دقیقه طول می‌کشد…",failed:"نصب ناموفق بود. گزارش را ببینید.",creds:"ورود به پنل x-ui",copy:"کپی",copied:"کپی شد",restart:"راه‌اندازی مجدد تانل‌ها",theme:"تم روشن / تیره",
 speed:"تست سرعت واسطه‌ها",h_speed:"سرعت هر کانفیگ از ایران تا اینترنت. هر کدام تا ۳۰ مگابایت مصرف می‌کند.",start:"شروع تست",testing:"در حال تست",fastest:"سریع‌ترین",failtest:"وصل نشد",
 iran2:"ایران دوم",h_iran2:"IP ایران دوم را بدهید؛ دستورها را روی سرورهای خارج و کد را روی ایران دوم وارد کنید. کد محرمانه است.",otherip:"IP ایران دوم",export:"ساخت کد",dns:"انتقال دامنه به این سرور",token:"توکن کلادفلر",zone:"دامنه اصلی",record:"رکورد کامل",
 ok:"انجام شد",wait:"در حال انجام…",building:"در حال ساخت تانل، تا یک دقیقه…",clash:"این پورت‌ها در x-ui استفاده شده‌اند. غیرفعال شوند؟",result:"نتیجه"},
 en:{pass:"Password",login:"Sign in",logout:"Sign out",map:"Map",servers:"Servers",relays:"Relays",settings:"Settings",
-add:"Create tunnel",name:"Server name",ip:"Foreign server IP",sshu:"SSH user",sshp:"SSH password (not stored)",sshport:"SSH port",ports:"Ports, comma separated",h_add:"The tunnel on both sides and x-ui are set up for you. Leave the password empty to get a manual command.",
+add:"Create tunnel",name:"Server name",ip:"Foreign server IP",sshu:"SSH user",sshp:"SSH password (not stored)",sshport:"SSH port",ports:"Ports, comma separated",h_add:"The tunnel is built on both sides; ports turn on once you pick a relay. Leave the password empty to get a manual command.",
 h_servers:"Your foreign servers and their ports.",h_relays:"A relay sends a location's traffic through another server (e.g. Germany through Turkey).",addrelay:"Set up a relay",which:"Which server is this config for",cfg:"VLESS link or JSON (from your main panel, for that server)",keep:"Keep the current config",existing:"Configs already in x-ui",newone:"— new config —",members:"Locations that go through this relay",needserver:"Create a tunnel first.",norelay:"No relay yet. Everything connects directly.",
-direct:"Direct",via:"Via",on:"Up",off:"Down",tunnels:"tunnels up",nothing:"No tunnel yet",allok:"Everything is connected",some:"Some tunnels are down",two:"Two steps to your first tunnel",t1:"Add a foreign server",t2:"Set up a relay if needed",h_t2:"When a server is slow to reach directly.",
+direct:"Direct",via:"Via",on:"Up",off:"Down",tunnels:"tunnels up",nothing:"No tunnel yet",allok:"Everything is connected",some:"Some tunnels are down",two:"Two steps to your first tunnel",t1:"Add a foreign server",t2:"Set up a relay",h_t2:"Every tunnel goes through a relay (the VLESS of a foreign server).",
 editports:"Ports",edit:"Edit",del:"Delete",save:"Save",cancel:"Cancel",yes:"Yes",delq:"Disable this server's ports and remove its tunnel?",connect:"Rebuild tunnel",noports:"No ports",
-down:"Received",upl:"Sent",s_one:"1. Relays",s_two:"2. Which relay each tunnel uses",h_one:"Pick the server and give its VLESS config. Choose tunnel routes afterwards in section 2.",delrelay:"Delete this relay? Its tunnels become direct.",cpu:"CPU",mem:"Memory",disk:"Disk",
+down:"Received",upl:"Sent",s_one:"1. Relays",s_two:"2. Which relay each tunnel uses",h_one:"Pick the server and give its VLESS config. Choose tunnel routes afterwards in section 2.",delrelay:"Delete this relay? Its tunnels stay off until you pick another.",nor:"No relay chosen (off)",pick:"Choose a relay",cpu:"CPU",mem:"Memory",disk:"Disk",
 xmissing:"x-ui is not installed on this server.",install:"Install x-ui",installing:"Installing, a few minutes…",failed:"Install failed. See the log.",creds:"x-ui panel sign-in",copy:"Copy",copied:"Copied",restart:"Restart tunnels",theme:"Light / dark theme",
 speed:"Relay speed test",h_speed:"Speed of each config from Iran to the internet. Up to 30 MB each.",start:"Start test",testing:"Testing",fastest:"Fastest",failtest:"failed",
 iran2:"Second Iran",h_iran2:"Give the second Iran IP; run the commands on the foreign servers and paste the code on the second Iran. The code is secret.",otherip:"Second Iran IP",export:"Make code",dns:"Point the domain to this server",token:"Cloudflare token",zone:"Zone",record:"Full record",
@@ -1017,7 +1021,7 @@ const chips=p=>p.map(x=>`<span class="chip">${x}</span>`).join("")||`<small>${t(
 function servers(){const used=new Set();const list=S.peers.map(p=>{const locs=S.locations.filter(l=>l.address==p.ip);locs.forEach(l=>used.add(l));return {name:p.name,ip:p.ip,peer:p,locs}});
 S.locations.filter(l=>!used.has(l)).forEach(l=>{let s=list.find(x=>x.ip==l.address);if(!s){s={name:l.name,ip:l.address,peer:null,locs:[]};list.push(s)}s.locs.push(l)});
 return list.map(s=>({...s,ports:s.locs.flatMap(l=>l.ports),via:(s.locs.find(l=>l.via!="direct"&&l.via!=s.name)||s.locs[0]||{}).via||"direct"}))}
-const viaName=(s,l)=>l.via=="direct"||l.via==s.name?t("direct"):t("via")+" "+esc(l.via);
+const viaName=(s,l)=>l.via=="direct"?`<span class="bad">${t("nor")}</span>`:t("via")+" "+esc(l.via);
 function addSheet(){sheet(`<h2>${t("add")}</h2><p>${t("h_add")}</p>${field("rn","name")}${field("ri","ip")}${field("su","sshu","text","root")}${field("sp_","sshp","password")}${field("so","sshport","text","22")}${field("wp","ports")}<button class="pri w" onclick="create(this)">${t("add")}</button>`)}
 async function create(btn){const d={name:val("rn").toLowerCase(),ip:val("ri"),ssh_user:val("su"),ssh_pass:$("sp_").value,ssh_port:val("so")},ports=val("wp");
 btn.disabled=true;busy(t("building"));try{const have=S.peers.find(p=>p.name==d.name&&p.ip==d.ip);let j={};
@@ -1061,8 +1065,8 @@ relays:()=>{const rel=S.peers.filter(p=>p.relay);
 return `<h2>${t("s_one")}</h2>${rel.length?`<div class="grid">${rel.map(p=>`<div class="card"><div class="row"><h2>${esc(p.name)}</h2>${state(p.up)}</div><small class="ltr">${esc(p.ip)}</small>
 <div class="row wrap" style="margin-top:12px"><button onclick="relaySheet('${esc(p.name)}')">${t("edit")}</button><button class="bad" onclick="delRelay('${esc(p.name)}')">${t("del")}</button></div></div>`).join("")}</div>`:`<div class="card"><p>${t("norelay")}</p></div>`}
 <button class="pri w" style="margin:0" onclick="relaySheet()">+ ${t("addrelay")}</button>
-<h2>${t("s_two")}</h2><div class="card">${S.locations.map((l,i)=>{const own=S.peers.find(p=>p.ip==l.address),opts=rel.filter(p=>p!==own),cur=opts.some(p=>p.name==l.via)?l.via:"direct";
-return `<div class="step"><div class="grow"><b>${esc(l.name)}</b> <small class="ltr">${esc(l.address)}</small><br>${chips(l.ports)}</div><select style="width:150px" aria-label="${t("via")} ${esc(l.name)}" onchange="setRoute(this,${i})"><option value="direct">${t("direct")}</option>${opts.map(p=>`<option value="${esc(p.name)}" ${cur==p.name?"selected":""}>${t("via")} ${esc(p.name)}</option>`).join("")}</select></div>`}).join("")||`<p>${t("needserver")}</p>`}</div>
+<h2>${t("s_two")}</h2><div class="card">${S.locations.map((l,i)=>{const opts=rel,cur=opts.some(p=>p.name==l.via)?l.via:"direct";
+return `<div class="step"><div class="grow"><b>${esc(l.name)}</b> <small class="ltr">${esc(l.address)}</small><br>${chips(l.ports)}</div><select style="width:150px" aria-label="${t("via")} ${esc(l.name)}" onchange="setRoute(this,${i})"><option value="direct">${t("pick")}</option>${opts.map(p=>`<option value="${esc(p.name)}" ${cur==p.name?"selected":""}>${t("via")} ${esc(p.name)}</option>`).join("")}</select></div>`}).join("")||`<p>${t("needserver")}</p>`}</div>
 <div class="card"><h2>${t("speed")}</h2><p>${t("h_speed")}</p><button class="w" onclick="api('speed_start').then(speedPoll).catch(e=>toast(e.message,true))">${t("start")}</button><div id="sp"></div></div>`},
 settings:()=>`${xui()}<div class="grid">${S.xui.installed&&S.xui.creds?`<div class="card"><h2>x-ui</h2><p>${t("creds")}</p><pre id="cr">${esc(S.xui.creds)}</pre><button class="w" onclick="copy('cr')">${t("copy")}</button></div>`:""}
 <div class="card"><h2>${t("iran2")}</h2><p>${t("h_iran2")}</p>${field("oi","otherip","text",S.other)}<button class="w" onclick="run(this,'iran2',{ip:val('oi')},'oe')">${t("export")}</button><pre id="oe"></pre><button class="w" onclick="copy('oe')">${t("copy")}</button></div>
@@ -1149,8 +1153,7 @@ def web_action(name, d):
                 "version": VERSION, "metrics": metrics(), "time": time.time(),
                 "peers": [{"name": p["name"], "ip": p["ip"], "out": p["name"] in outs,
                            "relay": bool(p.get("relay") or p.get("link")) or any(
-                               l["via"] == p["name"] and l["address"] != p["ip"]
-                               for l in cfg["locations"]), **relay_stats(cfg, p)}
+                               l["via"] == p["name"] for l in cfg["locations"]), **relay_stats(cfg, p)}
                           for p in cfg["peers"]], "locations": cfg["locations"]}
     if name == "xui_log":
         return xui_log()
