@@ -4,7 +4,7 @@ import base64, contextlib, hashlib, hmac, http.server, io, ipaddress, json, os, 
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "3.2.0"
+VERSION = "4.0.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -945,44 +945,42 @@ WantedBy=multi-user.target
 PAGE = r"""<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>gretun</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;800&display=swap" media="print" onload="this.media='all'"><style>
-:root{--bg:#0d1220;--side:#090d17;--s1:#171e2e;--s2:#212a3e;--ln:#273146;--tx:#eef1f8;--mu:#919cb4;--ac:#f2b24c;--on:#1c1305;--ok:#3fd4bd;--bad:#f4737a;color-scheme:dark}
-:root[data-t=light]{--bg:#eef1f7;--side:#fff;--s1:#fff;--s2:#eef1f7;--ln:#dbe0ea;--tx:#141a29;--mu:#5c667d;--ac:#c9820f;--on:#fff;--ok:#0e8f7e;--bad:#cc3842;color-scheme:light}
-*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:radial-gradient(1200px 600px at 60% -10%,#1b2744 0,transparent 70%) fixed,var(--bg);color:var(--tx);font:14px/1.8 Vazirmatn,system-ui,Tahoma,sans-serif;min-height:100vh}
-:root[data-t=light] body{background:var(--bg)}
-main{max-width:1040px;margin:auto;padding:22px 22px 110px}@media(min-width:860px){main{margin-inline-start:max(240px,calc((100% + 240px - 1040px)/2));padding-bottom:40px}}
-h1{font-size:24px;margin:0;font-weight:800}h2{font-size:16px;margin:0}h3{font-size:13px;margin:18px 0 0;color:var(--ac)}p{margin:4px 0 0;color:var(--mu);font-size:13px}small{color:var(--mu);font-size:12px}.ltr{direction:ltr;unicode-bidi:isolate}
-header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:18px}
-button{font:inherit;cursor:pointer;border:0;border-radius:11px;padding:8px 14px;background:var(--s2);color:var(--tx)}button:hover{filter:brightness(1.12)}button:disabled{opacity:.6;cursor:wait}
-button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
-.pri{background:var(--ac);color:var(--on);font-weight:700}.bad{color:var(--bad)}.ok{color:var(--ok)}.w{display:block;width:100%;margin-top:14px;padding:11px}
-svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
-nav{position:fixed;z-index:3;background:var(--side);display:flex;bottom:0;left:0;right:0;padding:6px 6px calc(6px + env(safe-area-inset-bottom));border-top:1px solid var(--ln);gap:4px}
-nav .brand{display:none}nav button{flex:1;display:flex;flex-direction:column;align-items:center;background:none;color:var(--mu);font-size:11px;padding:5px}nav button.on{background:color-mix(in srgb,var(--ac) 14%,transparent);color:var(--ac);font-weight:700}
-@media(min-width:860px){nav{top:0;bottom:0;inset-inline-start:0;inset-inline-end:auto;width:222px;flex-direction:column;border:0;border-inline-end:1px solid var(--ln);padding:20px 12px}
-nav .brand{display:block;font-size:20px;font-weight:800;margin:0 10px 22px;direction:ltr;text-align:start}nav button{flex:none;flex-direction:row;gap:12px;font-size:14px;padding:11px 12px}}
-.card{background:var(--s1);border:1px solid var(--ln);border-radius:18px;padding:18px;min-width:0}.stack{display:grid;gap:14px}.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}
+:root{--bg:#f5f6f8;--panel:#fff;--soft:#eef0f4;--line:#e3e6ec;--tx:#111622;--mu:#646d80;--ac:#3461f0;--onac:#fff;--ok:#0f8f62;--bad:#d03a45;--shadow:0 1px 2px #1116220d,0 12px 32px -18px #11162233;color-scheme:light}
+:root[data-t=dark]{--bg:#11141b;--panel:#181c25;--soft:#222734;--line:#2a3040;--tx:#eceef4;--mu:#949cae;--ac:#6c8cff;--onac:#0a0f22;--ok:#47d19a;--bad:#ff737d;--shadow:0 16px 40px -24px #000a;color-scheme:dark}
+*{box-sizing:border-box;margin:0;padding:0}[hidden]{display:none!important}body{background:var(--bg);color:var(--tx);font:14px/1.75 Vazirmatn,system-ui,"Segoe UI",Tahoma,sans-serif;min-height:100vh;-webkit-font-smoothing:antialiased}
+h1{font-size:20px;font-weight:800;letter-spacing:-.01em}h2{font-size:15px;font-weight:700}h3{font-size:13px;font-weight:600;margin-top:20px}p{color:var(--mu);font-size:13px;margin-top:4px}small{color:var(--mu);font-size:12px}.ltr{direction:ltr;unicode-bidi:isolate}
+main{max-width:1120px;margin:auto;padding:24px 20px 110px}
+.top{position:sticky;top:0;z-index:3;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.top>div{max-width:1120px;margin:auto;padding:12px 20px;display:flex;align-items:center;gap:18px}.logo{display:flex;align-items:center;gap:9px;font-weight:800;font-size:17px;direction:ltr}.logo i{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--ac);color:var(--onac)}.top .sp{flex:1}
+nav{display:flex;gap:3px;padding:3px;background:var(--soft);border-radius:12px}nav button{display:flex;align-items:center;gap:7px;background:none;border:0;color:var(--mu);padding:6px 13px;border-radius:9px}nav button.on{background:var(--panel);color:var(--tx);box-shadow:var(--shadow)}
+@media(max-width:760px){nav{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:4;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow);border-radius:18px}nav button{flex:1;flex-direction:column;gap:2px;font-size:11px;padding:7px 2px}nav button.on{background:var(--soft)}.top>div{gap:10px}.top{backdrop-filter:none;background:var(--bg)}main{padding-left:10px;padding-right:10px}.card{padding:14px}.board{gap:12px;grid-template-columns:1.35fr 1fr 1fr}.node{padding:7px 5px}.node small{font-size:9.5px;letter-spacing:-.2px}.chip{font-size:11px;padding:0 5px;margin:1px}}
+button,.btn{font:inherit;font-weight:500;cursor:pointer;border:1px solid var(--line);border-radius:10px;padding:8px 14px;background:var(--panel);color:var(--tx);transition:background .15s,border-color .15s,transform .1s;text-decoration:none;display:inline-block;text-align:center}button:hover,.btn:hover{border-color:var(--mu)}button:active{transform:scale(.98)}button:disabled{opacity:.55;cursor:wait}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.pri{background:var(--ac);border-color:var(--ac);color:var(--onac);font-weight:700}.pri:hover{filter:brightness(1.08);border-color:var(--ac)}.bad{color:var(--bad)}.ok{color:var(--ok)}.w{display:block;width:100%;margin-top:14px;padding:11px}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;min-width:0;box-shadow:var(--shadow)}.stack{display:grid;gap:16px}.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}
 .row{display:flex;justify-content:space-between;align-items:center;gap:10px}.wrap{flex-wrap:wrap}.grow{flex:1;min-width:0;overflow-wrap:anywhere}
-.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-inline-end:6px}
-.chip{display:inline-block;background:var(--s2);border-radius:8px;padding:0 9px;font-size:12px;margin:2px;direction:ltr}
-.step{display:flex;gap:14px;align-items:center;background:var(--s2);border-radius:14px;padding:14px;margin-top:12px}.num{width:30px;height:30px;border-radius:9px;background:var(--s1);display:grid;place-items:center;font-weight:700;flex:none}
-.scene{padding:0;overflow:hidden}.scene .head{padding:18px 18px 0}.scene svg{display:block;width:100%;height:auto;direction:ltr;min-height:240px}
-.scene text{fill:var(--tx);font:700 14px Vazirmatn,system-ui}.scene text.s{fill:var(--mu);font:11px system-ui}
-.link{fill:none;stroke:var(--ok);stroke-width:2.5;stroke-dasharray:5 7;animation:flow 1s linear infinite}.link.via{stroke:var(--ac)}.link.off{stroke:var(--bad);animation:none;opacity:.7}@keyframes flow{to{stroke-dashoffset:-12}}
-@media(prefers-reduced-motion:reduce){*{animation:none!important}}
-.speed{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:14px}.speed b{display:block;font-size:22px;direction:ltr;unicode-bidi:isolate}[dir=rtl] .speed b{text-align:right}
-label{display:block;margin-top:10px;font-size:13px;color:var(--mu)}input,select,textarea{width:100%;padding:11px;margin-top:4px;border:1px solid var(--ln);border-radius:11px;background:var(--bg);color:var(--tx);font:inherit;direction:ltr}textarea{min-height:110px;font-size:12px}
-.check{display:flex;gap:10px;align-items:center;color:var(--tx);background:var(--s2);border-radius:11px;padding:8px 12px}.check input{width:18px;height:18px;margin:0}
-#veil{position:fixed;inset:0;background:#0009;display:flex;align-items:flex-end;justify-content:center;z-index:5}@media(min-width:640px){#veil{align-items:center}}
-#sheet{width:100%;max-width:520px;max-height:90vh;overflow:auto;background:var(--s1);border:1px solid var(--ln);border-radius:22px 22px 0 0;padding:22px}@media(min-width:640px){#sheet{border-radius:22px}}
-pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-all;background:var(--bg);padding:12px;border-radius:12px;font-size:11px;max-height:220px;overflow:auto}pre:empty{display:none}
-#toast{position:fixed;top:12px;left:12px;right:12px;max-width:480px;margin:auto;background:var(--tx);color:var(--bg);border-radius:12px;padding:10px 16px;z-index:9;white-space:pre-line}#toast:empty{display:none}#toast.err{background:var(--bad);color:#fff}
-</style></head><body><main id="app"></main><div id="veil" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div><div id="toast" role="status"></div><script>
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-inline-end:6px;box-shadow:0 0 0 3px color-mix(in srgb,currentColor 18%,transparent)}
+.chip{display:inline-block;background:var(--soft);border-radius:7px;padding:0 9px;font-size:12px;margin:2px;direction:ltr;font-variant-numeric:tabular-nums}
+.step{display:flex;gap:14px;align-items:center;border-top:1px solid var(--line);padding:13px 0}.step:last-child{padding-bottom:0}.num{width:28px;height:28px;border-radius:50%;background:var(--soft);display:grid;place-items:center;font-weight:700;flex:none}
+.board{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(22px,7vw,110px);align-items:center;margin-top:18px;background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:18px 18px;border-radius:12px;padding:14px 4px}
+.col{display:grid;gap:10px;position:relative;z-index:1}.node{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 12px;box-shadow:var(--shadow);overflow-wrap:anywhere}.node b{display:block}.node small{display:block;font-size:11px}.node.hub{background:var(--ac);border-color:var(--ac);color:var(--onac)}.node.hub small{color:inherit;opacity:.8}.node.off{border-style:dashed}
+#beams{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#beams path{fill:none;stroke:var(--line);stroke-width:2}#beams path.run{stroke:var(--ac);stroke-dasharray:14 90;stroke-linecap:round;animation:beam 2.4s linear infinite}#beams path.down{stroke:var(--bad);stroke-dasharray:4 6}@keyframes beam{from{stroke-dashoffset:104}to{stroke-dashoffset:0}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);padding:0;overflow:hidden}.stats div{background:var(--panel);padding:16px 20px}.stats b{display:block;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+label{display:block;margin-top:12px;font-size:13px;font-weight:500}input,select,textarea{width:100%;padding:10px 12px;margin-top:5px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--tx);font:inherit;direction:ltr}input:focus,select:focus,textarea:focus{border-color:var(--ac)}textarea{min-height:110px;font-size:12px}
+.login{min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(700px 420px at 50% 0,color-mix(in srgb,var(--ac) 16%,transparent),transparent 70%)}.login form{width:100%;max-width:360px}.login .logo{justify-content:center;margin-bottom:18px;font-size:22px}
+#veil{position:fixed;inset:0;background:#0b0e1580;backdrop-filter:blur(4px);display:flex;align-items:flex-end;justify-content:center;z-index:5}@media(min-width:640px){#veil{align-items:center}}
+#sheet{width:100%;max-width:500px;max-height:90vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:20px 20px 0 0;padding:22px;box-shadow:var(--shadow);animation:rise .18s ease-out}@media(min-width:640px){#sheet{border-radius:20px}}@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-all;background:var(--soft);padding:12px;border-radius:10px;font-size:11px;max-height:220px;overflow:auto;margin-top:10px}pre:empty{display:none}
+#toast{position:fixed;top:14px;left:14px;right:14px;max-width:440px;margin:auto;background:var(--tx);color:var(--bg);border-radius:12px;padding:10px 16px;z-index:9;white-space:pre-line;box-shadow:var(--shadow)}#toast:empty{display:none}#toast.err{background:var(--bad);color:#fff}
+</style></head><body><div id="top"></div><main id="app"></main><div id="veil" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div><div id="toast" role="status"></div><script>
 const T={fa:{pass:"رمز عبور",login:"ورود",logout:"خروج",map:"نقشه",servers:"سرورها",relays:"واسطه‌ها",settings:"تنظیمات",
 add:"ایجاد تانل",name:"نام سرور (انگلیسی)",ip:"IP سرور خارج",sshu:"یوزر SSH",sshp:"رمز SSH (ذخیره نمی‌شود)",sshport:"پورت SSH",ports:"پورت‌ها، با کاما",h_add:"تانل روی هر دو طرف ساخته می‌شود و پورت‌ها بعد از انتخاب واسطه فعال می‌شوند. اگر رمز را خالی بگذارید، دستور نصب دستی می‌گیرید.",
 h_servers:"سرورهای خارج شما و پورت‌هایشان.",h_relays:"واسطه کانفیگ VLESS یک سرور خارج است. هر تانل از یکی از واسطه‌ها می‌رود.",addrelay:"تعریف واسطه",which:"این کانفیگ مال کدام سرور است",cfg:"لینک VLESS یا JSON (از پنل اصلی، مال همین سرور)",keep:"کانفیگ فعلی بماند",existing:"کانفیگ‌های موجود x-ui",newone:"— کانفیگ جدید —",members:"کدام لوکیشن‌ها از این واسطه رد شوند",needserver:"اول یک تانل ایجاد کنید.",norelay:"هنوز واسطه‌ای ندارید. همه مستقیم وصل می‌شوند.",
 direct:"مستقیم",via:"از طریق",on:"وصل",off:"قطع",tunnels:"تانل برقرار",nothing:"هنوز تانلی نیست",allok:"همه‌چیز وصل است",some:"بعضی تانل‌ها قطع‌اند",two:"دو قدم تا اولین تانل",t1:"سرور خارج را اضافه کنید",t2:"واسطه تعریف کنید",h_t2:"هر تانل باید از یک واسطه (VLESS یک سرور خارج) برود.",
 editports:"پورت‌ها",edit:"ویرایش",del:"حذف",save:"ذخیره",cancel:"انصراف",yes:"بله",delq:"پورت‌های این سرور غیرفعال و تانلش حذف شود؟",connect:"ساخت دوباره تانل",noports:"بدون پورت",
-down:"دریافت",upl:"ارسال",s_one:"۱. واسطه‌ها",s_two:"۲. هر تانل از کدام واسطه برود",h_one:"سرور را انتخاب کنید و کانفیگ VLESS همان سرور را بدهید. مسیر تانل‌ها را بعداً در بخش ۲ انتخاب می‌کنید.",delrelay:"این واسطه حذف شود؟ تانل‌های آن تا انتخاب واسطهٔ دیگر غیرفعال می‌شوند.",nor:"واسطه انتخاب نشده (غیرفعال)",pick:"انتخاب واسطه",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",
+down:"دریافت",upl:"ارسال",s_one:"۱. واسطه‌ها",s_two:"۲. هر تانل از کدام واسطه برود",h_one:"سرور را انتخاب کنید و کانفیگ VLESS همان سرور را بدهید. مسیر تانل‌ها را بعداً در بخش ۲ انتخاب می‌کنید.",delrelay:"این واسطه حذف شود؟ تانل‌های آن تا انتخاب واسطهٔ دیگر غیرفعال می‌شوند.",nor:"واسطه انتخاب نشده (غیرفعال)",pick:"انتخاب واسطه",user:"نام کاربری",iran:"ایران",relay1:"واسطه",cert:"دانلود گواهی",newpass:"تغییر رمز پنل",short:"رمز باید حداقل ۱۰ حرف باشد",h_cert:"برای اینکه کروم رمز را ذخیره کند، گواهی را دانلود و در سیستم خود به‌عنوان معتبر نصب کنید.",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",
 xmissing:"x-ui روی این سرور نصب نیست.",install:"نصب x-ui",installing:"در حال نصب، چند دقیقه طول می‌کشد…",failed:"نصب ناموفق بود. گزارش را ببینید.",creds:"ورود به پنل x-ui",copy:"کپی",copied:"کپی شد",restart:"راه‌اندازی مجدد تانل‌ها",theme:"تم روشن / تیره",
 speed:"تست سرعت واسطه‌ها",h_speed:"سرعت هر کانفیگ از ایران تا اینترنت. هر کدام تا ۳۰ مگابایت مصرف می‌کند.",start:"شروع تست",testing:"در حال تست",fastest:"سریع‌ترین",failtest:"وصل نشد",
 iran2:"ایران دوم",h_iran2:"IP ایران دوم را بدهید؛ دستورها را روی سرورهای خارج و کد را روی ایران دوم وارد کنید. کد محرمانه است.",otherip:"IP ایران دوم",export:"ساخت کد",dns:"انتقال دامنه به این سرور",token:"توکن کلادفلر",zone:"دامنه اصلی",record:"رکورد کامل",
@@ -992,12 +990,12 @@ add:"Create tunnel",name:"Server name",ip:"Foreign server IP",sshu:"SSH user",ss
 h_servers:"Your foreign servers and their ports.",h_relays:"A relay sends a location's traffic through another server (e.g. Germany through Turkey).",addrelay:"Set up a relay",which:"Which server is this config for",cfg:"VLESS link or JSON (from your main panel, for that server)",keep:"Keep the current config",existing:"Configs already in x-ui",newone:"— new config —",members:"Locations that go through this relay",needserver:"Create a tunnel first.",norelay:"No relay yet. Everything connects directly.",
 direct:"Direct",via:"Via",on:"Up",off:"Down",tunnels:"tunnels up",nothing:"No tunnel yet",allok:"Everything is connected",some:"Some tunnels are down",two:"Two steps to your first tunnel",t1:"Add a foreign server",t2:"Set up a relay",h_t2:"Every tunnel goes through a relay (the VLESS of a foreign server).",
 editports:"Ports",edit:"Edit",del:"Delete",save:"Save",cancel:"Cancel",yes:"Yes",delq:"Disable this server's ports and remove its tunnel?",connect:"Rebuild tunnel",noports:"No ports",
-down:"Received",upl:"Sent",s_one:"1. Relays",s_two:"2. Which relay each tunnel uses",h_one:"Pick the server and give its VLESS config. Choose tunnel routes afterwards in section 2.",delrelay:"Delete this relay? Its tunnels stay off until you pick another.",nor:"No relay chosen (off)",pick:"Choose a relay",cpu:"CPU",mem:"Memory",disk:"Disk",
+down:"Received",upl:"Sent",s_one:"1. Relays",s_two:"2. Which relay each tunnel uses",h_one:"Pick the server and give its VLESS config. Choose tunnel routes afterwards in section 2.",delrelay:"Delete this relay? Its tunnels stay off until you pick another.",nor:"No relay chosen (off)",pick:"Choose a relay",user:"Username",iran:"Iran",relay1:"Relay",cert:"Download certificate",newpass:"Change panel password",short:"At least 10 characters",h_cert:"Chrome saves the password only after you install this certificate as trusted on your device.",cpu:"CPU",mem:"Memory",disk:"Disk",
 xmissing:"x-ui is not installed on this server.",install:"Install x-ui",installing:"Installing, a few minutes…",failed:"Install failed. See the log.",creds:"x-ui panel sign-in",copy:"Copy",copied:"Copied",restart:"Restart tunnels",theme:"Light / dark theme",
 speed:"Relay speed test",h_speed:"Speed of each config from Iran to the internet. Up to 30 MB each.",start:"Start test",testing:"Testing",fastest:"Fastest",failtest:"failed",
 iran2:"Second Iran",h_iran2:"Give the second Iran IP; run the commands on the foreign servers and paste the code on the second Iran. The code is secret.",otherip:"Second Iran IP",export:"Make code",dns:"Point the domain to this server",token:"Cloudflare token",zone:"Zone",record:"Full record",
 ok:"Done",wait:"Working…",building:"Building the tunnel, up to a minute…",clash:"These ports are used in x-ui. Disable them?",result:"Result"}};
-let lang="fa",theme="dark",tab="map",S=null,last=null,rate=[0,0],timer;try{lang=localStorage.lang||"fa";theme=localStorage.theme||"dark"}catch(e){}
+let lang="fa",theme=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark",tab="map",S=null,last=null,rate=[0,0],timer;try{lang=localStorage.lang||"fa";theme=localStorage.theme||theme}catch(e){}
 const $=id=>document.getElementById(id),t=k=>T[lang][k],val=id=>$(id).value.trim();
 const esc=v=>String(v).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const size=n=>{const u=["B","KB","MB","GB","TB"];let i=0;while(n>=1024&&i<4){n/=1024;i++}return n.toFixed(i?1:0)+" "+u[i]};
@@ -1042,22 +1040,26 @@ $("rf").innerHTML=`${p.out||tags.length?`<label>${t("existing")}<select id="kf">
 <label>${t("cfg")}<textarea id="kl" spellcheck="false" placeholder="vless://…"></textarea></label><button class="pri w" onclick="run(this,'via',{name:val('rp'),link:val('kl'),from:$('kf')?$('kf').value:''})">${t("save")}</button>`}
 function delRelay(n){if(confirm(n+": "+t("delrelay")))run(null,"relay_del",{name:n})}
 function setRoute(el,i){const l=S.locations[i];el.disabled=true;run(null,"route",{name:l.name,via:el.value}).then(draw)}
-function scene(){const list=servers(),W=900,H=330,hub=[W/2,265];const pos={};list.forEach((s,i)=>{const n=list.length,x=n==1?W/2:80+i*(W-160)/(n-1),y=n==1?80:70+Math.abs(i-(n-1)/2)*(50/Math.max(1,(n-1)/2));pos[s.name]=[x,y]});
-const curve=(a,b,c)=>`<path class="link ${c}" d="M${a[0]} ${a[1]} Q${(a[0]+b[0])/2} ${Math.min(a[1],b[1])+20} ${b[0]} ${b[1]}"/>`;
-const stars=Array.from({length:45},(_,i)=>`<circle cx="${(i*197)%W}" cy="${(i*89)%190}" r="${i%4?0.8:1.5}" fill="#fff" opacity=".35"/>`).join("");
-const seen=new Set();let lines="";const draw1=(k,x)=>{if(!seen.has(k)){seen.add(k);lines+=x}};
-const hubTo=s=>draw1("h>"+s.name,curve(hub,pos[s.name],!s.peer||s.peer.up?"":"off"));
-list.forEach(s=>{if(!s.locs.length)hubTo(s);s.locs.forEach(l=>{const v=list.find(x=>x.peer&&x.name==l.via);if(v&&v.name!=s.name){hubTo(v);draw1(v.name+">"+s.name,curve(pos[v.name],pos[s.name],v.peer.up?"via":"off"))}else hubTo(s)})});
-const nodes=list.map(s=>{const [x,y]=pos[s.name],up=!s.peer||s.peer.up;return `<circle cx="${x}" cy="${y}" r="17" fill="var(--s2)" stroke="var(${up?"--ok":"--bad"})" stroke-width="2"/><circle cx="${x}" cy="${y}" r="5" fill="var(${up?"--ok":"--bad"})"/><text x="${x}" y="${y-28}" text-anchor="middle">${esc(s.name)}</text><text class="s" x="${x}" y="${y+33}" text-anchor="middle">${esc(s.ip)}</text>`}).join("");
-return `<svg viewBox="0 0 ${W} ${H}">${stars}${lines}${nodes}<circle cx="${hub[0]}" cy="${hub[1]}" r="26" fill="var(--ac)"/><text x="${hub[0]}" y="${hub[1]+5}" text-anchor="middle" style="fill:var(--on)">IR</text><text class="s" x="${hub[0]}" y="${hub[1]+45}" text-anchor="middle">${esc(S.ip)}</text></svg>`}
+function scene(){const rel=S.peers.filter(p=>p.relay),list=servers();
+const relNodes=rel.map(p=>`<div class="node" data-r="${esc(p.name)}"><b><span class="${p.up?"ok":"bad"}"><span class="dot"></span></span>${esc(p.name)}</b><small>${t("relay1")}${p.ms!=null?` <span class="ltr">${Math.round(p.ms)} ms</span>`:""}</small></div>`).join("")||`<div class="node off"><small>${t("norelay")}</small></div>`;
+const srv=list.map((s,i)=>`<div class="node ${s.locs.every(l=>l.via=="direct")?"off":""}" data-s="${i}"><b>${esc(s.name)}</b><small class="ltr">${esc(s.ip)}</small>${chips(s.ports)}</div>`).join("")||`<div class="node off"><small>${t("nothing")}</small></div>`;
+return `<div class="board" id="board"><svg id="beams"></svg><div class="col"><div class="node hub" id="hub"><b>${t("iran")}</b><small class="ltr">${esc(S.ip)}</small></div></div><div class="col">${relNodes}</div><div class="col">${srv}</div></div>`}
+function beams(){const svg=$("beams");if(!svg)return;const box=$("board").getBoundingClientRect(),rtl=lang=="fa";
+const pt=(el,end)=>{const r=el.getBoundingClientRect(),right=end!=rtl;return [(right?r.right:r.left)-box.left,r.top+r.height/2-box.top]};
+const line=(a,b,up)=>{const [x1,y1]=pt(a,true),[x2,y2]=pt(b,false),m=(x1+x2)/2,d=`M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}`;return `<path d="${d}"/><path class="${up?"run":"down"}" d="${d}"/>`};
+let h="";const relEl=n=>[...document.querySelectorAll("[data-r]")].find(e=>e.dataset.r==n);
+S.peers.filter(p=>p.relay).forEach(p=>h+=line($("hub"),relEl(p.name),p.up));
+servers().forEach((s,i)=>new Set(s.locs.map(l=>l.via)).forEach(v=>{const a=relEl(v),p=S.peers.find(x=>x.name==v);if(a)h+=line(a,document.querySelector(`[data-s="${i}"]`),p.up&&(!s.peer||s.peer.up))}));
+svg.innerHTML=h}
+addEventListener("resize",beams);document.fonts.ready.then(beams);
 function xui(){if(S.xui.installed)return "";return `<div class="card"><h2 class="bad">x-ui</h2><p>${t("xmissing")}</p><button class="pri w" id="ib" onclick="installXui()">${t("install")}</button><p id="ist"></p><pre id="log"></pre></div>`}
 function installXui(){api("xui_install").then(poll).catch(e=>toast(e.message,true))}
 async function poll(){let x;try{x=await api("xui_log")}catch(e){return}if($("log"))$("log").textContent=x.log;if($("ist"))$("ist").textContent=x.running?t("installing"):x.failed?t("failed"):"";if($("ib"))$("ib").disabled=x.running;if(x.running)setTimeout(poll,3000);else if(x.installed&&S&&!S.xui.installed)load()}
 const step=(n,title,hint,btn)=>`<div class="step"><span class="num">${n}</span><div class="grow"><b>${t(title)}</b>${hint?`<p>${t(hint)}</p>`:""}</div>${btn||""}</div>`;
 const pages={
 map:()=>{const up=S.peers.filter(p=>p.up).length,n=S.peers.length;return `${xui()}${n?"":`<div class="card"><h2>${t("two")}</h2>${step(1,"t1","h_add",`<button class="pri" onclick="addSheet()">${t("add")}</button>`)}${step(2,"t2","h_t2")}</div>`}
-<div class="card scene"><div class="head"><h2>${t(!n?"nothing":up==n?"allok":"some")}</h2><small>${up} / ${n} ${t("tunnels")}</small></div>${scene()}</div>
-<div class="card speed">${[["down",0],["upl",1]].map(([k,i])=>`<div><small>${t(k)}</small><b>${size(rate[i])}/s</b></div>`).join("")}${["cpu","mem","disk"].map(k=>`<div><small>${t(k)}</small><b>${S.metrics[k]}%</b></div>`).join("")}</div>`},
+<div class="card"><h2>${t(!n?"nothing":up==n?"allok":"some")}</h2><small>${up} / ${n} ${t("tunnels")}</small>${scene()}</div>
+<div class="card stats">${[["down",0],["upl",1]].map(([k,i])=>`<div><small>${t(k)}</small><b>${size(rate[i])}/s</b></div>`).join("")}${["cpu","mem","disk"].map(k=>`<div><small>${t(k)}</small><b>${S.metrics[k]}%</b></div>`).join("")}</div>`},
 servers:()=>`${xui()}<div class="grid">${servers().map((s,i)=>`<div class="card"><div class="row"><div class="grow"><h2>${esc(s.name)}</h2><small class="ltr">${esc(s.ip)}</small></div>${s.peer?state(s.peer.up):""}</div>
 ${(s.locs.length?s.locs:[null]).map((l,k)=>`<div class="step"><div class="grow">${l?chips(l.ports)+`<br><small>${viaName(s,l)}</small>`:`<small>${t("noports")}</small>`}</div><button onclick="portSheet(${i},${k})">${t("editports")}</button></div>`).join("")}${s.peer&&s.peer.ms!=null?`<p class="ltr">${Math.round(s.peer.ms)} ms</p>`:""}
 <div class="row wrap" style="margin-top:12px">${s.peer?`<button onclick="deploySheet(${i})">${t("connect")}</button>`:""}<button class="bad" onclick="delServer(${i})">${t("del")}</button></div></div>`).join("")}</div>`,
@@ -1071,6 +1073,7 @@ return `<div class="step"><div class="grow"><b>${esc(l.name)}</b> <small class="
 settings:()=>`${xui()}<div class="grid">${S.xui.installed&&S.xui.creds?`<div class="card"><h2>x-ui</h2><p>${t("creds")}</p><pre id="cr">${esc(S.xui.creds)}</pre><button class="w" onclick="copy('cr')">${t("copy")}</button></div>`:""}
 <div class="card"><h2>${t("iran2")}</h2><p>${t("h_iran2")}</p>${field("oi","otherip","text",S.other)}<button class="w" onclick="run(this,'iran2',{ip:val('oi')},'oe')">${t("export")}</button><pre id="oe"></pre><button class="w" onclick="copy('oe')">${t("copy")}</button></div>
 <div class="card"><h2>${t("dns")}</h2>${field("dt","token","password")}${field("dz","zone")}${field("dn","record")}<button class="w" onclick="run(this,'dns',{token:val('dt'),zone:val('dz'),name:val('dn')})">${t("save")}</button></div>
+<form class="card" onsubmit="changePass();return false"><h2>${t("newpass")}</h2><input name="username" autocomplete="username" value="admin" hidden><label>${t("pass")}<input id="np" type="password" autocomplete="new-password" minlength="10"></label><button class="w" type="submit">${t("save")}</button><p>${t("h_cert")}</p><a class="btn w" href="gretun.crt" download>${t("cert")}</a></form>
 <div class="card"><button class="w" style="margin:0" onclick="run(this,'restart')">${t("restart")}</button><button class="w" onclick="setTheme()">${t("theme")}</button><button class="w bad" onclick="run(this,'logout')">${t("logout")}</button></div></div>`};
 async function copy(id){try{await navigator.clipboard.writeText($(id).textContent);toast(t("copied"))}catch(e){toast(e.message,true)}}
 async function speedPoll(){let x;try{x=await api("speed")}catch(e){return}if(!$("sp"))return;
@@ -1080,11 +1083,16 @@ async function load(){try{S=await api("state");sample()}catch(e){S=null}draw();i
 function go(x){tab=x;draw();scrollTo(0,0);if(x=="relays")speedPoll()}
 function setLang(){lang=lang=="fa"?"en":"fa";try{localStorage.lang=lang}catch(e){}draw()}
 function setTheme(){theme=theme=="dark"?"light":"dark";try{localStorage.theme=theme}catch(e){}draw()}
-function draw(){const h=document.documentElement;h.lang=lang;h.dir=lang=="fa"?"rtl":"ltr";h.dataset.t=theme;const lb=`<button onclick="setLang()">${lang=="fa"?"EN":"فا"}</button>`;
-if(!S){$("app").innerHTML=`<div class="card" style="max-width:380px;margin:12vh auto"><div class="row"><h1>gretun</h1>${lb}</div>${field("pw","pass","password")}<button class="pri w" onclick="login()">${t("login")}</button></div>`;$("pw").onkeydown=e=>{if(e.key=="Enter")login()};return}
-$("app").innerHTML=`<header><div><h1>${t(tab)}</h1><small>${tab=="servers"?t("h_servers"):`gretun <span class="ltr">v${esc(S.version)}</span>`}</small></div><div class="row">${tab=="map"||tab=="servers"?`<button class="pri" onclick="addSheet()">+ ${t("add")}</button>`:""}${lb}</div></header><div class="stack">${pages[tab]()}</div>
-<nav><div class="brand">gretun</div>${["map","servers","relays","settings"].map(k=>`<button class="${tab==k?"on":""}" onclick="go('${k}')">${icon(k)}${t(k)}</button>`).join("")}</nav>`}
-async function login(){try{await api("login",{password:val("pw")});await load()}catch(e){toast(e.message,true)}}
+const logo=`<span class="logo"><i>${icon("relays")}</i>gretun</span>`;
+function draw(){const h=document.documentElement;h.lang=lang;h.dir=lang=="fa"?"rtl":"ltr";h.dataset.t=theme;const lb=`<button type="button" onclick="setLang()">${lang=="fa"?"EN":"فا"}</button>`;
+const app=$("app");app.style.cssText=S?"":"max-width:none;padding:0";
+if(!S){$("top").innerHTML="";app.innerHTML=`<div class="login"><form class="card" method="post" action="#" onsubmit="login();return false">${logo}
+<label>${t("user")}<input name="username" autocomplete="username" value="admin" readonly></label><label>${t("pass")}<input id="pw" name="password" type="password" autocomplete="current-password" required autofocus></label>
+<button class="pri w" type="submit">${t("login")}</button><div class="row" style="margin-top:14px"><a href="gretun.crt" download><small>${t("cert")}</small></a>${lb}</div></form></div>`;return}
+$("top").innerHTML=`<div class="top"><div>${logo}<nav>${["map","servers","relays","settings"].map(k=>`<button class="${tab==k?"on":""}" onclick="go('${k}')">${icon(k)}${t(k)}</button>`).join("")}</nav><span class="sp"></span>${lb}</div></div>`;
+app.innerHTML=`<div class="row" style="margin-bottom:18px"><div><h1>${t(tab)}</h1><small>${tab=="servers"?t("h_servers"):tab=="relays"?t("h_relays"):`<span class="ltr">v${esc(S.version)}</span>`}</small></div>${tab=="map"||tab=="servers"?`<button class="pri" onclick="addSheet()">+ ${t("add")}</button>`:""}</div><div class="stack">${pages[tab]()}</div>`;beams()}
+async function login(){try{await api("login",{password:$("pw").value});await load()}catch(e){toast(e.message,true)}}
+function changePass(){const v=$("np").value;if(v.length<10)return toast(t("short"),true);api("password",{password:v}).then(()=>toast(t("ok"))).catch(e=>toast(e.message,true))}
 setInterval(async()=>{if(S&&tab=="map"&&!document.hidden&&S.xui.installed&&$("veil").hidden){try{S=await api("state");sample();if(tab=="map")draw()}catch(e){}}},4000);
 load();</script></body></html>"""
 
@@ -1407,11 +1415,14 @@ def make_server(web):
             self.send_header("X-Frame-Options", "DENY")
             if cookie is not None:
                 self.send_header("Set-Cookie",
-                                 f"gt={cookie}; Path={base}; HttpOnly; Secure; SameSite=Strict")
+                                 f"gt={cookie}; Path={base}; Max-Age=43200; HttpOnly; Secure; SameSite=Strict")
             self.end_headers()
             self.wfile.write(data)
 
         def do_GET(self):
+            if self.path == base + "gretun.crt":  # public part only
+                with open(CONF_DIR + "/web.crt") as f:
+                    return self.reply(200, f.read(), "application/x-x509-ca-cert")
             if self.path != base:
                 return self.reply(404, {"error": "not found"})
             self.reply(200, PAGE, "text/html")
@@ -1446,6 +1457,19 @@ def make_server(web):
                 if name == "logout":
                     sessions.pop(token, None)
                     return self.reply(200, {}, cookie="")
+                if name == "password":
+                    new = str(d.get("password", ""))
+                    if len(new) < 10:
+                        raise ValueError("At least 10 characters")
+                    with lock:
+                        web["salt"] = secrets.token_hex(16)
+                        web["hash"] = pw_hash(new, web["salt"])
+                        cfg = load()
+                        cfg["web"] = web
+                        save(cfg)
+                    for other in [x for x in sessions if x != token]:
+                        sessions.pop(other, None)
+                    return self.reply(200, {})
                 with lock:
                     result = web_action(name, d)
                 self.reply(200, result)
@@ -1477,15 +1501,17 @@ def first_config():
     return cfg
 
 
-def web_start(cfg):
+def web_start(cfg, reset=False):
     if not cfg:
         cfg = first_config()
     if cfg.get("role") != "iran":
         return print("The mini app runs on an Iran server.")
     web = cfg.get("web") or {"port": 20000 + secrets.randbelow(30000),
                              "path": secrets.token_hex(8)}
-    password, web["salt"] = secrets.token_urlsafe(12), secrets.token_hex(16)
-    web["hash"] = pw_hash(password, web["salt"])
+    password = None
+    if reset or not web.get("hash"):
+        password, web["salt"] = secrets.token_urlsafe(12), secrets.token_hex(16)
+        web["hash"] = pw_hash(password, web["salt"])
     ip = cfg["irans"][cfg["index"] - 1]
     if not os.path.exists(CONF_DIR + "/web.crt"):
         old = os.umask(0o077)
@@ -1506,7 +1532,7 @@ def web_start(cfg):
         sh("ufw", "allow", f"{web['port']}/tcp")
     print(paint("\nMini app is running", 32))
     print(f"  Link:     https://{ip}:{web['port']}/{web['path']}/")
-    print(f"  Password: {password}")
+    print(f"  Password: {password or 'unchanged (use New password in this menu to reset it)'}")
     print("The browser warns about the certificate: Advanced -> Proceed.")
     ask("Press Enter to continue", optional=True)
 
@@ -1595,7 +1621,7 @@ def entries_for(cfg):
               ("Show install commands", join_commands)]
     backup = [("Add second Iran / show its code", second_iran),
               ("Point domain to THIS server", switch_dns)]
-    app = [("Start / get link and new password", web_start), ("Stop", web_stop)]
+    app = [("Start / show link", web_start), ("New password", lambda c: web_start(c, True)), ("Stop", web_stop)]
     return [("Mini App (web panel)", lambda c: submenu("Mini App", app)),
             ("Inbounds", lambda c: submenu("Inbounds", locations)),
             ("Outbounds", lambda c: submenu("Outbounds", relays)),
