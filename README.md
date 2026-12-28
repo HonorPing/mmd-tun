@@ -42,6 +42,9 @@ They show up automatically in the menu and mini app, with their inbounds. Nothin
 2. On Iran 2 install x-ui and this script, choose **Copy setup from the first Iran server** and paste the export code.
 3. To switch traffic, use **Point domain to THIS server** on the server you want active.
 
+## Trusted SSL
+Mini app: Settings -> SSL (or menu **Mini App -> SSL certificate**). Give a domain and a Cloudflare DNS token; no port 80 needed.
+
 ## Notes
 - The mini app uses a self-signed certificate, so the browser shows a warning.
 - The export code contains your VLESS links. Keep it secret.

@@ -4,7 +4,7 @@ import base64, collections, contextlib, hashlib, hmac, http.server, io, ipaddres
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "4.1.0"
+VERSION = "4.2.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -983,7 +983,7 @@ add:"ایجاد تانل",name:"نام سرور (انگلیسی)",ip:"IP سرو�
 h_servers:"سرورهای خارج شما و پورت‌هایشان.",h_relays:"واسطه کانفیگ VLESS یک سرور خارج است. هر تانل از یکی از واسطه‌ها می‌رود.",addrelay:"تعریف واسطه",which:"این کانفیگ مال کدام سرور است",cfg:"لینک VLESS یا JSON (از پنل اصلی، مال همین سرور)",keep:"کانفیگ فعلی بماند",existing:"کانفیگ‌های موجود x-ui",newone:"— کانفیگ جدید —",members:"کدام لوکیشن‌ها از این واسطه رد شوند",needserver:"اول یک تانل ایجاد کنید.",norelay:"هنوز واسطه‌ای ندارید. همه مستقیم وصل می‌شوند.",
 direct:"مستقیم",via:"از طریق",on:"وصل",off:"قطع",tunnels:"تانل برقرار",nothing:"هنوز تانلی نیست",allok:"همه‌چیز وصل است",some:"بعضی تانل‌ها قطع‌اند",two:"دو قدم تا اولین تانل",t1:"سرور خارج را اضافه کنید",t2:"واسطه تعریف کنید",h_t2:"هر تانل باید از یک واسطه (VLESS یک سرور خارج) برود.",
 editports:"پورت‌ها",edit:"ویرایش",del:"حذف",save:"ذخیره",cancel:"انصراف",yes:"بله",delq:"پورت‌های این سرور غیرفعال و تانلش حذف شود؟",connect:"ساخت دوباره تانل",noports:"بدون پورت",
-down:"دریافت",upl:"ارسال",s_one:"۱. واسطه‌ها",s_two:"۲. هر تانل از کدام واسطه برود",h_one:"سرور را انتخاب کنید و کانفیگ VLESS همان سرور را بدهید. مسیر تانل‌ها را بعداً در بخش ۲ انتخاب می‌کنید.",delrelay:"این واسطه حذف شود؟ تانل‌های آن تا انتخاب واسطهٔ دیگر غیرفعال می‌شوند.",nor:"واسطه انتخاب نشده (غیرفعال)",pick:"انتخاب واسطه",user:"نام کاربری",iran:"ایران",relay1:"واسطه",cert:"دانلود گواهی",newpass:"تغییر رمز پنل",short:"رمز باید حداقل ۱۰ حرف باشد",h_cert:"برای اینکه کروم رمز را ذخیره کند، گواهی را دانلود و در سیستم خود به‌عنوان معتبر نصب کنید.",overall:"سرعت کل",peak:"بیشترین",sent:"ارسال‌شده",received:"دریافت‌شده",avg:"میانگین بازه",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",
+down:"دریافت",upl:"ارسال",s_one:"۱. واسطه‌ها",s_two:"۲. هر تانل از کدام واسطه برود",h_one:"سرور را انتخاب کنید و کانفیگ VLESS همان سرور را بدهید. مسیر تانل‌ها را بعداً در بخش ۲ انتخاب می‌کنید.",delrelay:"این واسطه حذف شود؟ تانل‌های آن تا انتخاب واسطهٔ دیگر غیرفعال می‌شوند.",nor:"واسطه انتخاب نشده (غیرفعال)",pick:"انتخاب واسطه",user:"نام کاربری",iran:"ایران",relay1:"واسطه",cert:"دانلود گواهی",newpass:"تغییر رمز پنل",short:"رمز باید حداقل ۱۰ حرف باشد",h_cert:"برای اینکه کروم رمز را ذخیره کند، گواهی را دانلود و در سیستم خود به‌عنوان معتبر نصب کنید.",overall:"سرعت کل",peak:"بیشترین",sent:"ارسال‌شده",received:"دریافت‌شده",avg:"میانگین بازه",h_ssl:"گواهی معتبر برای پنل. با توکن کلادفلر (دسترسی Edit zone DNS) رکورد دامنه هم خودکار ساخته می‌شود و پورت ۸۰ لازم نیست.",domain:"دامنهٔ پنل",getssl:"گرفتن SSL",sslwait:"در حال گرفتن گواهی، حدود یک دقیقه…",sslnew:"چند ثانیه صبر کنید، بعد پنل را از این آدرس باز کنید:",open:"باز کردن",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",
 xmissing:"x-ui روی این سرور نصب نیست.",install:"نصب x-ui",installing:"در حال نصب، چند دقیقه طول می‌کشد…",failed:"نصب ناموفق بود. گزارش را ببینید.",creds:"ورود به پنل x-ui",copy:"کپی",copied:"کپی شد",restart:"راه‌اندازی مجدد تانل‌ها",theme:"تم روشن / تیره",
 speed:"تست سرعت واسطه‌ها",h_speed:"سرعت هر کانفیگ از ایران تا اینترنت. هر کدام تا ۳۰ مگابایت مصرف می‌کند.",start:"شروع تست",testing:"در حال تست",fastest:"سریع‌ترین",failtest:"وصل نشد",
 iran2:"ایران دوم",h_iran2:"IP ایران دوم را بدهید؛ دستورها را روی سرورهای خارج و کد را روی ایران دوم وارد کنید. کد محرمانه است.",otherip:"IP ایران دوم",export:"ساخت کد",dns:"انتقال دامنه به این سرور",token:"توکن کلادفلر",zone:"دامنه اصلی",record:"رکورد کامل",
@@ -993,7 +993,7 @@ add:"Create tunnel",name:"Server name",ip:"Foreign server IP",sshu:"SSH user",ss
 h_servers:"Your foreign servers and their ports.",h_relays:"A relay sends a location's traffic through another server (e.g. Germany through Turkey).",addrelay:"Set up a relay",which:"Which server is this config for",cfg:"VLESS link or JSON (from your main panel, for that server)",keep:"Keep the current config",existing:"Configs already in x-ui",newone:"— new config —",members:"Locations that go through this relay",needserver:"Create a tunnel first.",norelay:"No relay yet. Everything connects directly.",
 direct:"Direct",via:"Via",on:"Up",off:"Down",tunnels:"tunnels up",nothing:"No tunnel yet",allok:"Everything is connected",some:"Some tunnels are down",two:"Two steps to your first tunnel",t1:"Add a foreign server",t2:"Set up a relay",h_t2:"Every tunnel goes through a relay (the VLESS of a foreign server).",
 editports:"Ports",edit:"Edit",del:"Delete",save:"Save",cancel:"Cancel",yes:"Yes",delq:"Disable this server's ports and remove its tunnel?",connect:"Rebuild tunnel",noports:"No ports",
-down:"Received",upl:"Sent",s_one:"1. Relays",s_two:"2. Which relay each tunnel uses",h_one:"Pick the server and give its VLESS config. Choose tunnel routes afterwards in section 2.",delrelay:"Delete this relay? Its tunnels stay off until you pick another.",nor:"No relay chosen (off)",pick:"Choose a relay",user:"Username",iran:"Iran",relay1:"Relay",cert:"Download certificate",newpass:"Change panel password",short:"At least 10 characters",h_cert:"Chrome saves the password only after you install this certificate as trusted on your device.",overall:"Overall speed",peak:"Peak",sent:"Sent",received:"Received",avg:"Average over window",cpu:"CPU",mem:"Memory",disk:"Disk",
+down:"Received",upl:"Sent",s_one:"1. Relays",s_two:"2. Which relay each tunnel uses",h_one:"Pick the server and give its VLESS config. Choose tunnel routes afterwards in section 2.",delrelay:"Delete this relay? Its tunnels stay off until you pick another.",nor:"No relay chosen (off)",pick:"Choose a relay",user:"Username",iran:"Iran",relay1:"Relay",cert:"Download certificate",newpass:"Change panel password",short:"At least 10 characters",h_cert:"Chrome saves the password only after you install this certificate as trusted on your device.",overall:"Overall speed",peak:"Peak",sent:"Sent",received:"Received",avg:"Average over window",h_ssl:"Trusted certificate for the panel. With a Cloudflare token (Edit zone DNS) the record is created too and port 80 is not needed.",domain:"Panel domain",getssl:"Get SSL",sslwait:"Getting the certificate, about a minute…",sslnew:"Wait a few seconds, then open the panel here:",open:"Open",cpu:"CPU",mem:"Memory",disk:"Disk",
 xmissing:"x-ui is not installed on this server.",install:"Install x-ui",installing:"Installing, a few minutes…",failed:"Install failed. See the log.",creds:"x-ui panel sign-in",copy:"Copy",copied:"Copied",restart:"Restart tunnels",theme:"Light / dark theme",
 speed:"Relay speed test",h_speed:"Speed of each config from Iran to the internet. Up to 30 MB each.",start:"Start test",testing:"Testing",fastest:"Fastest",failtest:"failed",
 iran2:"Second Iran",h_iran2:"Give the second Iran IP; run the commands on the foreign servers and paste the code on the second Iran. The code is secret.",otherip:"Second Iran IP",export:"Make code",dns:"Point the domain to this server",token:"Cloudflare token",zone:"Zone",record:"Full record",
@@ -1077,6 +1077,7 @@ return `<div class="step"><div class="grow"><b>${esc(l.name)}</b> <small class="
 settings:()=>`${xui()}<div class="grid">${S.xui.installed&&S.xui.creds?`<div class="card"><h2>x-ui</h2><p>${t("creds")}</p><pre id="cr">${esc(S.xui.creds)}</pre><button class="w" onclick="copy('cr')">${t("copy")}</button></div>`:""}
 <div class="card"><h2>${t("iran2")}</h2><p>${t("h_iran2")}</p>${field("oi","otherip","text",S.other)}<button class="w" onclick="run(this,'iran2',{ip:val('oi')},'oe')">${t("export")}</button><pre id="oe"></pre><button class="w" onclick="copy('oe')">${t("copy")}</button></div>
 <div class="card"><h2>${t("dns")}</h2>${field("dt","token","password")}${field("dz","zone")}${field("dn","record")}<button class="w" onclick="run(this,'dns',{token:val('dt'),zone:val('dz'),name:val('dn')})">${t("save")}</button></div>
+<div class="card"><h2>SSL</h2><p>${t("h_ssl")}</p>${field("sd","domain")}${field("st","token","password")}<button class="pri w" onclick="getSsl(this)">${t("getssl")}</button><pre id="ssl"></pre></div>
 <form class="card" onsubmit="changePass();return false"><h2>${t("newpass")}</h2><input name="username" autocomplete="username" value="admin" hidden><label>${t("pass")}<input id="np" type="password" autocomplete="new-password" minlength="10"></label><button class="w" type="submit">${t("save")}</button><p>${t("h_cert")}</p><a class="btn w" href="gretun.crt" download>${t("cert")}</a></form>
 <div class="card"><button class="w" style="margin:0" onclick="run(this,'restart')">${t("restart")}</button><button class="w" onclick="setTheme()">${t("theme")}</button><button class="w bad" onclick="run(this,'logout')">${t("logout")}</button></div></div>`};
 async function copy(id){try{await navigator.clipboard.writeText($(id).textContent);toast(t("copied"))}catch(e){toast(e.message,true)}}
@@ -1108,6 +1109,8 @@ if(!S){$("top").innerHTML="";app.innerHTML=`<div class="login"><form class="card
 $("top").innerHTML=`<div class="top"><div>${logo}<nav>${["map","servers","relays","settings"].map(k=>`<button class="${tab==k?"on":""}" onclick="go('${k}')">${icon(k)}${t(k)}</button>`).join("")}</nav><span class="sp"></span>${lb}</div></div>`;
 app.innerHTML=`<div class="row" style="margin-bottom:18px"><div><h1>${t(tab)}</h1><small>${tab=="servers"?t("h_servers"):tab=="relays"?t("h_relays"):`<span class="ltr">v${esc(S.version)}</span>`}</small></div>${tab=="map"||tab=="servers"?`<button class="pri" onclick="addSheet()">+ ${t("add")}</button>`:""}</div><div class="stack">${pages[tab]()}</div>`;beams()}
 async function login(){try{await api("login",{password:$("pw").value});await load()}catch(e){toast(e.message,true)}}
+async function getSsl(b){const d={domain:val("sd"),token:val("st")};if(!d.domain)return;b.disabled=true;busy(t("sslwait"));
+try{const j=await api("ssl",d);toast(t("ok"));sheet(`<h2>SSL ✓</h2><p>${t("sslnew")}</p><pre>${esc(j.text)}</pre><a class="btn pri w" href="${esc(j.text)}">${t("open")}</a>`)}catch(e){toast(e.message,true)}finally{b.disabled=false}}
 function changePass(){const v=$("np").value;if(v.length<10)return toast(t("short"),true);api("password",{password:v}).then(()=>toast(t("ok"))).catch(e=>toast(e.message,true))}
 setInterval(async()=>{if(S&&tab=="map"&&!document.hidden&&S.xui.installed&&$("veil").hidden){try{S=await api("state");if(tab=="map")draw()}catch(e){}}},4000);
 load();</script></body></html>"""
@@ -1265,6 +1268,10 @@ def web_action(name, d):
         return {}
     if name == "speed":
         return speed_state()
+    if name == "ssl":
+        if not cfg.get("web"):
+            raise ValueError("Start the Mini App from the terminal first")
+        return {"text": get_cert(cfg, text("domain"), text("token"))}
     if name == "relay":
         rname = text("name").lower()
         if not re.fullmatch(NAME_RE, rname) or rname in relays:
@@ -1466,6 +1473,72 @@ def traffic(window):
             "avg_down": sum(x[2] for x in rows) / len(rows) if rows else 0}
 
 
+# ---------- trusted certificate for the mini app ----------
+ACME = env("GT_ACME", "/root/.acme.sh/acme.sh")
+
+
+def point_record(token, domain, ip):
+    """Create or update the A record in the Cloudflare zone that owns the domain."""
+    parts = domain.split(".")
+    for i in range(len(parts) - 1):
+        zones = cf(token, "GET", "/zones?name=" + ".".join(parts[i:]))
+        if zones:
+            path = f"/zones/{zones[0]['id']}/dns_records"
+            found = cf(token, "GET", f"{path}?type=A&name={domain}")
+            body = {"type": "A", "name": domain, "content": ip, "ttl": 60, "proxied": False}
+            return cf(token, "PUT" if found else "POST",
+                      path + ("/" + found[0]["id"] if found else ""), body)
+    raise ValueError("This Cloudflare token has no access to the zone of that domain")
+
+
+def get_cert(cfg, domain, token=""):
+    """Let's Encrypt certificate: DNS-01 with a Cloudflare token, else HTTP-01 on port 80."""
+    domain = domain.strip().lower()
+    if not re.fullmatch(r"([a-z0-9-]+\.)+[a-z]{2,}", domain):
+        raise ValueError("Invalid domain")
+    ip = cfg["irans"][cfg["index"] - 1]
+    env_ = dict(os.environ, HOME="/root")
+    if token:
+        env_["CF_Token"] = token
+        try:
+            point_record(token, domain, ip)
+        except (OSError, KeyError) as e:
+            raise ValueError(f"Cloudflare API failed: {e}")
+    elif not shutil.which("socat"):
+        raise ValueError("Without a Cloudflare token port 80 and socat are needed: apt install socat")
+
+    def step(*cmd, data=None, ok=(0,)):
+        try:
+            res = subprocess.run(cmd, input=data, env=env_, capture_output=True, timeout=300)
+        except subprocess.TimeoutExpired:
+            raise ValueError("Certificate request timed out")
+        if res.returncode not in ok:
+            raise ValueError((res.stdout + res.stderr).decode(errors="replace")[-700:])
+
+    if not os.path.exists(ACME):
+        with urllib.request.urlopen("https://get.acme.sh", timeout=60) as resp:
+            step("sh", data=resp.read())
+    how = ["--dns", "dns_cf"] if token else ["--standalone"]
+    step(ACME, "--issue", *how, "-d", domain, "--server", "letsencrypt", ok=(0, 2))  # 2: still valid
+    # restart a few seconds later, so the answer to this request still arrives
+    step(ACME, "--install-cert", "-d", domain, "--fullchain-file", CONF_DIR + "/web.crt",
+         "--key-file", CONF_DIR + "/web.key",
+         "--reloadcmd", "systemd-run --on-active=5 systemctl restart gretun-web")
+    os.chmod(CONF_DIR + "/web.key", 0o600)
+    cfg["web"]["domain"] = domain
+    save(cfg)
+    return f"https://{domain}:{cfg['web']['port']}/{cfg['web']['path']}/"
+
+
+def ssl_menu(cfg):
+    if not cfg.get("web"):
+        return print("Start the Mini App first.")
+    domain = ask("Domain for the panel, e.g. panel.example.com")
+    token = ask("Cloudflare API token (Enter = use port 80 instead)", optional=True)
+    print("Requesting the certificate, about a minute...")
+    print("New panel link:", get_cert(cfg, domain, token))
+
+
 def make_server(web):
     sessions, fails, lock = {}, {}, threading.Lock()
     base = f"/{web['path']}/"
@@ -1601,7 +1674,7 @@ def web_start(cfg, reset=False):
     if "Status: active" in sh("ufw", "status").stdout:
         sh("ufw", "allow", f"{web['port']}/tcp")
     print(paint("\nMini app is running", 32))
-    print(f"  Link:     https://{ip}:{web['port']}/{web['path']}/")
+    print(f"  Link:     https://{web.get('domain') or ip}:{web['port']}/{web['path']}/")
     print(f"  Password: {password or 'unchanged (use New password in this menu to reset it)'}")
     print("The browser warns about the certificate: Advanced -> Proceed.")
     ask("Press Enter to continue", optional=True)
@@ -1691,7 +1764,7 @@ def entries_for(cfg):
               ("Show install commands", join_commands)]
     backup = [("Add second Iran / show its code", second_iran),
               ("Point domain to THIS server", switch_dns)]
-    app = [("Start / show link", web_start), ("New password", lambda c: web_start(c, True)), ("Stop", web_stop)]
+    app = [("Start / show link", web_start), ("New password", lambda c: web_start(c, True)), ("SSL certificate (domain)", ssl_menu), ("Stop", web_stop)]
     return [("Mini App (web panel)", lambda c: submenu("Mini App", app)),
             ("Inbounds", lambda c: submenu("Inbounds", locations)),
             ("Outbounds", lambda c: submenu("Outbounds", relays)),
