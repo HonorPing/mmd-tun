@@ -4,7 +4,7 @@ import base64, contextlib, hashlib, hmac, http.server, io, ipaddress, json, os, 
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -978,7 +978,7 @@ add:"ایجاد تانل",name:"نام سرور (انگلیسی)",ip:"IP سرو�
 h_servers:"سرورهای خارج شما و پورت‌هایشان.",h_relays:"واسطه یعنی ترافیک یک لوکیشن از سرور دیگری رد شود (مثلاً آلمان از ترکیه).",addrelay:"تعریف واسطه",which:"این کانفیگ مال کدام سرور است",cfg:"لینک VLESS یا JSON (از پنل اصلی، مال همین سرور)",keep:"کانفیگ فعلی بماند",existing:"کانفیگ‌های موجود x-ui",newone:"— کانفیگ جدید —",members:"کدام لوکیشن‌ها از این واسطه رد شوند",needserver:"اول یک تانل ایجاد کنید.",norelay:"هنوز واسطه‌ای ندارید. همه مستقیم وصل می‌شوند.",
 direct:"مستقیم",via:"از طریق",on:"وصل",off:"قطع",tunnels:"تانل برقرار",nothing:"هنوز تانلی نیست",allok:"همه‌چیز وصل است",some:"بعضی تانل‌ها قطع‌اند",two:"دو قدم تا اولین تانل",t1:"سرور خارج را اضافه کنید",t2:"اگر لازم بود واسطه تعریف کنید",h_t2:"اگر سروری مستقیم سرعت خوبی نمی‌دهد.",
 editports:"پورت‌ها",edit:"ویرایش",del:"حذف",save:"ذخیره",cancel:"انصراف",yes:"بله",delq:"پورت‌های این سرور غیرفعال و تانلش حذف شود؟",connect:"ساخت دوباره تانل",noports:"بدون پورت",
-down:"دریافت",upl:"ارسال",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",
+down:"دریافت",upl:"ارسال",s_one:"۱. واسطه‌ها",s_two:"۲. هر تانل از کدام واسطه برود",h_one:"سرور را انتخاب کنید و کانفیگ VLESS همان سرور را بدهید. مسیر تانل‌ها را بعداً در بخش ۲ انتخاب می‌کنید.",delrelay:"این واسطه حذف شود؟ تانل‌های آن مستقیم می‌شوند.",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",
 xmissing:"x-ui روی این سرور نصب نیست.",install:"نصب x-ui",installing:"در حال نصب، چند دقیقه طول می‌کشد…",failed:"نصب ناموفق بود. گزارش را ببینید.",creds:"ورود به پنل x-ui",copy:"کپی",copied:"کپی شد",restart:"راه‌اندازی مجدد تانل‌ها",theme:"تم روشن / تیره",
 speed:"تست سرعت واسطه‌ها",h_speed:"سرعت هر کانفیگ از ایران تا اینترنت. هر کدام تا ۳۰ مگابایت مصرف می‌کند.",start:"شروع تست",testing:"در حال تست",fastest:"سریع‌ترین",failtest:"وصل نشد",
 iran2:"ایران دوم",h_iran2:"IP ایران دوم را بدهید؛ دستورها را روی سرورهای خارج و کد را روی ایران دوم وارد کنید. کد محرمانه است.",otherip:"IP ایران دوم",export:"ساخت کد",dns:"انتقال دامنه به این سرور",token:"توکن کلادفلر",zone:"دامنه اصلی",record:"رکورد کامل",
@@ -988,7 +988,7 @@ add:"Create tunnel",name:"Server name",ip:"Foreign server IP",sshu:"SSH user",ss
 h_servers:"Your foreign servers and their ports.",h_relays:"A relay sends a location's traffic through another server (e.g. Germany through Turkey).",addrelay:"Set up a relay",which:"Which server is this config for",cfg:"VLESS link or JSON (from your main panel, for that server)",keep:"Keep the current config",existing:"Configs already in x-ui",newone:"— new config —",members:"Locations that go through this relay",needserver:"Create a tunnel first.",norelay:"No relay yet. Everything connects directly.",
 direct:"Direct",via:"Via",on:"Up",off:"Down",tunnels:"tunnels up",nothing:"No tunnel yet",allok:"Everything is connected",some:"Some tunnels are down",two:"Two steps to your first tunnel",t1:"Add a foreign server",t2:"Set up a relay if needed",h_t2:"When a server is slow to reach directly.",
 editports:"Ports",edit:"Edit",del:"Delete",save:"Save",cancel:"Cancel",yes:"Yes",delq:"Disable this server's ports and remove its tunnel?",connect:"Rebuild tunnel",noports:"No ports",
-down:"Received",upl:"Sent",cpu:"CPU",mem:"Memory",disk:"Disk",
+down:"Received",upl:"Sent",s_one:"1. Relays",s_two:"2. Which relay each tunnel uses",h_one:"Pick the server and give its VLESS config. Choose tunnel routes afterwards in section 2.",delrelay:"Delete this relay? Its tunnels become direct.",cpu:"CPU",mem:"Memory",disk:"Disk",
 xmissing:"x-ui is not installed on this server.",install:"Install x-ui",installing:"Installing, a few minutes…",failed:"Install failed. See the log.",creds:"x-ui panel sign-in",copy:"Copy",copied:"Copied",restart:"Restart tunnels",theme:"Light / dark theme",
 speed:"Relay speed test",h_speed:"Speed of each config from Iran to the internet. Up to 30 MB each.",start:"Start test",testing:"Testing",fastest:"Fastest",failtest:"failed",
 iran2:"Second Iran",h_iran2:"Give the second Iran IP; run the commands on the foreign servers and paste the code on the second Iran. The code is secret.",otherip:"Second Iran IP",export:"Make code",dns:"Point the domain to this server",token:"Cloudflare token",zone:"Zone",record:"Full record",
@@ -1032,14 +1032,12 @@ function delServer(i){const s=servers()[i];if(confirm(s.name+": "+t("delq")))run
 function deploySheet(i){const s=servers()[i];sheet(`<h2>${t("connect")}: ${esc(s.name)}</h2>${field("su","sshu","text","root")}${field("sp_","sshp","password")}${field("so","sshport","text","22")}<button class="pri w" onclick="run(this,'deploy',{name:servers()[${i}].peer.name,ssh_user:val('su'),ssh_pass:$('sp_').value,ssh_port:val('so')},null,'building')">${t("connect")}</button>`)}
 let tags=[];
 async function relaySheet(name){if(!S.peers.length){toast(t("needserver"),true);return addSheet()}try{tags=(await api("outbounds")).tags}catch(e){tags=[]}
-sheet(`<h2>${t("addrelay")}</h2><p>${t("h_relays")}</p><label>${t("which")}<select id="rp" onchange="relayForm()">${S.peers.map(p=>`<option ${p.name==name?"selected":""}>${esc(p.name)}</option>`).join("")}</select></label><div id="rf"></div>`);relayForm()}
+sheet(`<h2>${t("addrelay")}</h2><p>${t("h_one")}</p><label>${t("which")}<select id="rp" onchange="relayForm()">${S.peers.map(p=>`<option ${p.name==name?"selected":""}>${esc(p.name)}</option>`).join("")}</select></label><div id="rf"></div>`);relayForm()}
 function relayForm(){const p=S.peers.find(x=>x.name==val("rp"));
 $("rf").innerHTML=`${p.out||tags.length?`<label>${t("existing")}<select id="kf"><option value="">${p.out?t("keep"):t("newone")}</option>${tags.map(x=>`<option>${esc(x)}</option>`).join("")}</select></label>`:""}
-<label>${t("cfg")}<textarea id="kl" spellcheck="false" placeholder="vless://…"></textarea></label><h3>${t("members")}</h3>${servers().filter(s=>s.ports.length&&s.name!=p.name).map(s=>`<label class="check"><input type="checkbox" class="mb" value="${esc(s.name)}" ${s.locs.some(l=>l.via==p.name)?"checked":""}>${esc(s.name)} <small class="ltr">${esc(s.ip)}</small></label>`).join("")}
-<button class="pri w" onclick="saveRelay(this)">${t("save")}</button>`}
-function saveRelay(b){const name=val("rp"),picked=[...document.querySelectorAll(".mb:checked")].map(x=>x.value),members=[],others=[];
-servers().forEach(s=>s.locs.forEach(l=>{if(picked.includes(s.name))members.push(l.name);else if(s.name!=name&&l.via==name)others.push(l.name)}));
-run(b,"via",{name,link:val("kl"),from:$("kf")?$("kf").value:"",members,others})}
+<label>${t("cfg")}<textarea id="kl" spellcheck="false" placeholder="vless://…"></textarea></label><button class="pri w" onclick="run(this,'via',{name:val('rp'),link:val('kl'),from:$('kf')?$('kf').value:''})">${t("save")}</button>`}
+function delRelay(n){if(confirm(n+": "+t("delrelay")))run(null,"relay_del",{name:n})}
+function setRoute(el,i){const l=S.locations[i];el.disabled=true;run(null,"route",{name:l.name,via:el.value}).then(draw)}
 function scene(){const list=servers(),W=900,H=330,hub=[W/2,265];const pos={};list.forEach((s,i)=>{const n=list.length,x=n==1?W/2:80+i*(W-160)/(n-1),y=n==1?80:70+Math.abs(i-(n-1)/2)*(50/Math.max(1,(n-1)/2));pos[s.name]=[x,y]});
 const curve=(a,b,c)=>`<path class="link ${c}" d="M${a[0]} ${a[1]} Q${(a[0]+b[0])/2} ${Math.min(a[1],b[1])+20} ${b[0]} ${b[1]}"/>`;
 const stars=Array.from({length:45},(_,i)=>`<circle cx="${(i*197)%W}" cy="${(i*89)%190}" r="${i%4?0.8:1.5}" fill="#fff" opacity=".35"/>`).join("");
@@ -1059,8 +1057,12 @@ map:()=>{const up=S.peers.filter(p=>p.up).length,n=S.peers.length;return `${xui(
 servers:()=>`${xui()}<div class="grid">${servers().map((s,i)=>`<div class="card"><div class="row"><div class="grow"><h2>${esc(s.name)}</h2><small class="ltr">${esc(s.ip)}</small></div>${s.peer?state(s.peer.up):""}</div>
 ${(s.locs.length?s.locs:[null]).map((l,k)=>`<div class="step"><div class="grow">${l?chips(l.ports)+`<br><small>${viaName(s,l)}</small>`:`<small>${t("noports")}</small>`}</div><button onclick="portSheet(${i},${k})">${t("editports")}</button></div>`).join("")}${s.peer&&s.peer.ms!=null?`<p class="ltr">${Math.round(s.peer.ms)} ms</p>`:""}
 <div class="row wrap" style="margin-top:12px">${s.peer?`<button onclick="deploySheet(${i})">${t("connect")}</button>`:""}<button class="bad" onclick="delServer(${i})">${t("del")}</button></div></div>`).join("")}</div>`,
-relays:()=>{const list=servers(),through=n=>list.filter(s=>s.name!=n&&s.locs.some(l=>l.via==n)),rel=S.peers.filter(p=>through(p.name).length);return `<div class="grid">${rel.map(p=>`<div class="card"><div class="row"><h2>${esc(p.name)}</h2>${state(p.up)}</div><p>${t("members")}:</p>${through(p.name).map(s=>`<span class="chip">${esc(s.name)}</span>`).join("")}<button class="w" onclick="relaySheet('${esc(p.name)}')">${t("edit")}</button></div>`).join("")}</div>
-${rel.length?"":`<div class="card"><p>${t("norelay")}</p></div>`}<button class="pri w" onclick="relaySheet()">+ ${t("addrelay")}</button>
+relays:()=>{const rel=S.peers.filter(p=>p.relay);
+return `<h2>${t("s_one")}</h2>${rel.length?`<div class="grid">${rel.map(p=>`<div class="card"><div class="row"><h2>${esc(p.name)}</h2>${state(p.up)}</div><small class="ltr">${esc(p.ip)}</small>
+<div class="row wrap" style="margin-top:12px"><button onclick="relaySheet('${esc(p.name)}')">${t("edit")}</button><button class="bad" onclick="delRelay('${esc(p.name)}')">${t("del")}</button></div></div>`).join("")}</div>`:`<div class="card"><p>${t("norelay")}</p></div>`}
+<button class="pri w" style="margin:0" onclick="relaySheet()">+ ${t("addrelay")}</button>
+<h2>${t("s_two")}</h2><div class="card">${S.locations.map((l,i)=>{const own=S.peers.find(p=>p.ip==l.address),opts=rel.filter(p=>p!==own),cur=opts.some(p=>p.name==l.via)?l.via:"direct";
+return `<div class="step"><div class="grow"><b>${esc(l.name)}</b> <small class="ltr">${esc(l.address)}</small><br>${chips(l.ports)}</div><select style="width:150px" aria-label="${t("via")} ${esc(l.name)}" onchange="setRoute(this,${i})"><option value="direct">${t("direct")}</option>${opts.map(p=>`<option value="${esc(p.name)}" ${cur==p.name?"selected":""}>${t("via")} ${esc(p.name)}</option>`).join("")}</select></div>`}).join("")||`<p>${t("needserver")}</p>`}</div>
 <div class="card"><h2>${t("speed")}</h2><p>${t("h_speed")}</p><button class="w" onclick="api('speed_start').then(speedPoll).catch(e=>toast(e.message,true))">${t("start")}</button><div id="sp"></div></div>`},
 settings:()=>`${xui()}<div class="grid">${S.xui.installed&&S.xui.creds?`<div class="card"><h2>x-ui</h2><p>${t("creds")}</p><pre id="cr">${esc(S.xui.creds)}</pre><button class="w" onclick="copy('cr')">${t("copy")}</button></div>`:""}
 <div class="card"><h2>${t("iran2")}</h2><p>${t("h_iran2")}</p>${field("oi","otherip","text",S.other)}<button class="w" onclick="run(this,'iran2',{ip:val('oi')},'oe')">${t("export")}</button><pre id="oe"></pre><button class="w" onclick="copy('oe')">${t("copy")}</button></div>
@@ -1145,7 +1147,10 @@ def web_action(name, d):
         return {"index": cfg["index"], "ip": cfg["irans"][cfg["index"] - 1],
                 "xui": xui_state(cfg), "other": cfg["irans"][2 - cfg["index"]],
                 "version": VERSION, "metrics": metrics(), "time": time.time(),
-                "peers": [{"name": p["name"], "ip": p["ip"], "out": p["name"] in outs, **relay_stats(cfg, p)}
+                "peers": [{"name": p["name"], "ip": p["ip"], "out": p["name"] in outs,
+                           "relay": bool(p.get("relay") or p.get("link")) or any(
+                               l["via"] == p["name"] and l["address"] != p["ip"]
+                               for l in cfg["locations"]), **relay_stats(cfg, p)}
                           for p in cfg["peers"]], "locations": cfg["locations"]}
     if name == "xui_log":
         return xui_log()
@@ -1176,22 +1181,32 @@ def web_action(name, d):
     if name == "delete":
         cfg["locations"] = [l for l in cfg["locations"] if l["name"] != text("name")]
         return commit_xui(cfg, d)
-    if name == "via":  # relay config + which locations go through it
-        p = next((p for p in cfg["peers"] if p["name"] == text("name")), None)
-        if not p:
+    if name in ("via", "route", "relay_del"):
+        key = text("via") if name == "route" else text("name")
+        p = next((p for p in cfg["peers"] if p["name"] == key), None)
+        if name == "route":  # which relay one location goes through
+            loc = next((l for l in cfg["locations"] if l["name"] == text("name")), None)
+            if not loc or (key != "direct" and not (p and has_out(p))):
+                raise ValueError("Add this relay first")
+            loc["via"] = key
+        elif not p:
             raise ValueError("Server not found")
-        if text("link"):
-            parse_vless(text("link"), target(p))
-            p["link"] = text("link")
-            p.pop("outbound", None)
-        members, others = d.get("members") or [], d.get("others") or []
-        if members and not has_out(p):
-            raise ValueError("Give the VLESS config of this server")
-        for l in cfg["locations"]:
-            if l["name"] in members:
-                l["via"] = p["name"]
-            elif l["name"] in others:
-                l["via"] = "direct"
+        elif name == "via":
+            if text("link"):
+                parse_vless(text("link"), target(p))
+                p["link"] = text("link")
+                p.pop("outbound", None)
+            if not has_out(p):
+                raise ValueError("Give the VLESS config of this server")
+            p["relay"] = True
+        else:
+            for l in cfg["locations"]:
+                if l["via"] == key:
+                    l["via"] = "direct"
+            p.pop("relay", None)
+            p["link"] = ""
+            if not p.get("external"):
+                p.pop("outbound", None)
         return commit_xui(cfg, d)
     if name == "delserver":
         p = next((p for p in cfg["peers"] if p["name"] == text("name")), None)
