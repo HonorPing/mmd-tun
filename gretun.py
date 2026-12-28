@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """gretun - GRE + x-ui tunnel manager (Iran <-> foreign relays)."""
-import base64, contextlib, hashlib, hmac, http.server, io, ipaddress, json, os, re
+import base64, collections, contextlib, hashlib, hmac, http.server, io, ipaddress, json, os, re
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "4.0.0"
+VERSION = "4.1.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -974,13 +974,16 @@ label{display:block;margin-top:12px;font-size:13px;font-weight:500}input,select,
 #sheet{width:100%;max-width:500px;max-height:90vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:20px 20px 0 0;padding:22px;box-shadow:var(--shadow);animation:rise .18s ease-out}@media(min-width:640px){#sheet{border-radius:20px}}@keyframes rise{from{opacity:0;transform:translateY(14px)}}
 pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-all;background:var(--soft);padding:12px;border-radius:10px;font-size:11px;max-height:220px;overflow:auto;margin-top:10px}pre:empty{display:none}
 #toast{position:fixed;top:14px;left:14px;right:14px;max-width:440px;margin:auto;background:var(--tx);color:var(--bg);border-radius:12px;padding:10px 16px;z-index:9;white-space:pre-line;box-shadow:var(--shadow)}#toast:empty{display:none}#toast.err{background:var(--bad);color:#fff}
+.speedhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}.now{display:flex;gap:16px;align-items:center;flex-wrap:wrap}.now b{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}.now select{width:auto;margin:0;padding:5px 10px}
+.upc{color:var(--ac)}.dnc{color:var(--mu)}#chart{display:block;width:100%;height:190px;margin-top:14px;direction:ltr}#chart *{vector-effect:non-scaling-stroke}
+.totals{display:grid;grid-template-columns:1fr 1fr 1.6fr;border-top:1px solid var(--line);margin-top:12px;padding-top:12px;gap:14px}.totals b{display:block;font-size:17px;direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}[dir=rtl] .totals b{text-align:right}@media(max-width:560px){.totals{grid-template-columns:1fr 1fr}}
 </style></head><body><div id="top"></div><main id="app"></main><div id="veil" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div><div id="toast" role="status"></div><script>
 const T={fa:{pass:"رمز عبور",login:"ورود",logout:"خروج",map:"نقشه",servers:"سرورها",relays:"واسطه‌ها",settings:"تنظیمات",
 add:"ایجاد تانل",name:"نام سرور (انگلیسی)",ip:"IP سرور خارج",sshu:"یوزر SSH",sshp:"رمز SSH (ذخیره نمی‌شود)",sshport:"پورت SSH",ports:"پورت‌ها، با کاما",h_add:"تانل روی هر دو طرف ساخته می‌شود و پورت‌ها بعد از انتخاب واسطه فعال می‌شوند. اگر رمز را خالی بگذارید، دستور نصب دستی می‌گیرید.",
 h_servers:"سرورهای خارج شما و پورت‌هایشان.",h_relays:"واسطه کانفیگ VLESS یک سرور خارج است. هر تانل از یکی از واسطه‌ها می‌رود.",addrelay:"تعریف واسطه",which:"این کانفیگ مال کدام سرور است",cfg:"لینک VLESS یا JSON (از پنل اصلی، مال همین سرور)",keep:"کانفیگ فعلی بماند",existing:"کانفیگ‌های موجود x-ui",newone:"— کانفیگ جدید —",members:"کدام لوکیشن‌ها از این واسطه رد شوند",needserver:"اول یک تانل ایجاد کنید.",norelay:"هنوز واسطه‌ای ندارید. همه مستقیم وصل می‌شوند.",
 direct:"مستقیم",via:"از طریق",on:"وصل",off:"قطع",tunnels:"تانل برقرار",nothing:"هنوز تانلی نیست",allok:"همه‌چیز وصل است",some:"بعضی تانل‌ها قطع‌اند",two:"دو قدم تا اولین تانل",t1:"سرور خارج را اضافه کنید",t2:"واسطه تعریف کنید",h_t2:"هر تانل باید از یک واسطه (VLESS یک سرور خارج) برود.",
 editports:"پورت‌ها",edit:"ویرایش",del:"حذف",save:"ذخیره",cancel:"انصراف",yes:"بله",delq:"پورت‌های این سرور غیرفعال و تانلش حذف شود؟",connect:"ساخت دوباره تانل",noports:"بدون پورت",
-down:"دریافت",upl:"ارسال",s_one:"۱. واسطه‌ها",s_two:"۲. هر تانل از کدام واسطه برود",h_one:"سرور را انتخاب کنید و کانفیگ VLESS همان سرور را بدهید. مسیر تانل‌ها را بعداً در بخش ۲ انتخاب می‌کنید.",delrelay:"این واسطه حذف شود؟ تانل‌های آن تا انتخاب واسطهٔ دیگر غیرفعال می‌شوند.",nor:"واسطه انتخاب نشده (غیرفعال)",pick:"انتخاب واسطه",user:"نام کاربری",iran:"ایران",relay1:"واسطه",cert:"دانلود گواهی",newpass:"تغییر رمز پنل",short:"رمز باید حداقل ۱۰ حرف باشد",h_cert:"برای اینکه کروم رمز را ذخیره کند، گواهی را دانلود و در سیستم خود به‌عنوان معتبر نصب کنید.",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",
+down:"دریافت",upl:"ارسال",s_one:"۱. واسطه‌ها",s_two:"۲. هر تانل از کدام واسطه برود",h_one:"سرور را انتخاب کنید و کانفیگ VLESS همان سرور را بدهید. مسیر تانل‌ها را بعداً در بخش ۲ انتخاب می‌کنید.",delrelay:"این واسطه حذف شود؟ تانل‌های آن تا انتخاب واسطهٔ دیگر غیرفعال می‌شوند.",nor:"واسطه انتخاب نشده (غیرفعال)",pick:"انتخاب واسطه",user:"نام کاربری",iran:"ایران",relay1:"واسطه",cert:"دانلود گواهی",newpass:"تغییر رمز پنل",short:"رمز باید حداقل ۱۰ حرف باشد",h_cert:"برای اینکه کروم رمز را ذخیره کند، گواهی را دانلود و در سیستم خود به‌عنوان معتبر نصب کنید.",overall:"سرعت کل",peak:"بیشترین",sent:"ارسال‌شده",received:"دریافت‌شده",avg:"میانگین بازه",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",
 xmissing:"x-ui روی این سرور نصب نیست.",install:"نصب x-ui",installing:"در حال نصب، چند دقیقه طول می‌کشد…",failed:"نصب ناموفق بود. گزارش را ببینید.",creds:"ورود به پنل x-ui",copy:"کپی",copied:"کپی شد",restart:"راه‌اندازی مجدد تانل‌ها",theme:"تم روشن / تیره",
 speed:"تست سرعت واسطه‌ها",h_speed:"سرعت هر کانفیگ از ایران تا اینترنت. هر کدام تا ۳۰ مگابایت مصرف می‌کند.",start:"شروع تست",testing:"در حال تست",fastest:"سریع‌ترین",failtest:"وصل نشد",
 iran2:"ایران دوم",h_iran2:"IP ایران دوم را بدهید؛ دستورها را روی سرورهای خارج و کد را روی ایران دوم وارد کنید. کد محرمانه است.",otherip:"IP ایران دوم",export:"ساخت کد",dns:"انتقال دامنه به این سرور",token:"توکن کلادفلر",zone:"دامنه اصلی",record:"رکورد کامل",
@@ -990,12 +993,12 @@ add:"Create tunnel",name:"Server name",ip:"Foreign server IP",sshu:"SSH user",ss
 h_servers:"Your foreign servers and their ports.",h_relays:"A relay sends a location's traffic through another server (e.g. Germany through Turkey).",addrelay:"Set up a relay",which:"Which server is this config for",cfg:"VLESS link or JSON (from your main panel, for that server)",keep:"Keep the current config",existing:"Configs already in x-ui",newone:"— new config —",members:"Locations that go through this relay",needserver:"Create a tunnel first.",norelay:"No relay yet. Everything connects directly.",
 direct:"Direct",via:"Via",on:"Up",off:"Down",tunnels:"tunnels up",nothing:"No tunnel yet",allok:"Everything is connected",some:"Some tunnels are down",two:"Two steps to your first tunnel",t1:"Add a foreign server",t2:"Set up a relay",h_t2:"Every tunnel goes through a relay (the VLESS of a foreign server).",
 editports:"Ports",edit:"Edit",del:"Delete",save:"Save",cancel:"Cancel",yes:"Yes",delq:"Disable this server's ports and remove its tunnel?",connect:"Rebuild tunnel",noports:"No ports",
-down:"Received",upl:"Sent",s_one:"1. Relays",s_two:"2. Which relay each tunnel uses",h_one:"Pick the server and give its VLESS config. Choose tunnel routes afterwards in section 2.",delrelay:"Delete this relay? Its tunnels stay off until you pick another.",nor:"No relay chosen (off)",pick:"Choose a relay",user:"Username",iran:"Iran",relay1:"Relay",cert:"Download certificate",newpass:"Change panel password",short:"At least 10 characters",h_cert:"Chrome saves the password only after you install this certificate as trusted on your device.",cpu:"CPU",mem:"Memory",disk:"Disk",
+down:"Received",upl:"Sent",s_one:"1. Relays",s_two:"2. Which relay each tunnel uses",h_one:"Pick the server and give its VLESS config. Choose tunnel routes afterwards in section 2.",delrelay:"Delete this relay? Its tunnels stay off until you pick another.",nor:"No relay chosen (off)",pick:"Choose a relay",user:"Username",iran:"Iran",relay1:"Relay",cert:"Download certificate",newpass:"Change panel password",short:"At least 10 characters",h_cert:"Chrome saves the password only after you install this certificate as trusted on your device.",overall:"Overall speed",peak:"Peak",sent:"Sent",received:"Received",avg:"Average over window",cpu:"CPU",mem:"Memory",disk:"Disk",
 xmissing:"x-ui is not installed on this server.",install:"Install x-ui",installing:"Installing, a few minutes…",failed:"Install failed. See the log.",creds:"x-ui panel sign-in",copy:"Copy",copied:"Copied",restart:"Restart tunnels",theme:"Light / dark theme",
 speed:"Relay speed test",h_speed:"Speed of each config from Iran to the internet. Up to 30 MB each.",start:"Start test",testing:"Testing",fastest:"Fastest",failtest:"failed",
 iran2:"Second Iran",h_iran2:"Give the second Iran IP; run the commands on the foreign servers and paste the code on the second Iran. The code is secret.",otherip:"Second Iran IP",export:"Make code",dns:"Point the domain to this server",token:"Cloudflare token",zone:"Zone",record:"Full record",
 ok:"Done",wait:"Working…",building:"Building the tunnel, up to a minute…",clash:"These ports are used in x-ui. Disable them?",result:"Result"}};
-let lang="fa",theme=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark",tab="map",S=null,last=null,rate=[0,0],timer;try{lang=localStorage.lang||"fa";theme=localStorage.theme||theme}catch(e){}
+let lang="fa",theme=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark",tab="map",S=null,timer;try{lang=localStorage.lang||"fa";theme=localStorage.theme||theme}catch(e){}
 const $=id=>document.getElementById(id),t=k=>T[lang][k],val=id=>$(id).value.trim();
 const esc=v=>String(v).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const size=n=>{const u=["B","KB","MB","GB","TB"];let i=0;while(n>=1024&&i<4){n/=1024;i++}return n.toFixed(i?1:0)+" "+u[i]};
@@ -1059,7 +1062,8 @@ const step=(n,title,hint,btn)=>`<div class="step"><span class="num">${n}</span><
 const pages={
 map:()=>{const up=S.peers.filter(p=>p.up).length,n=S.peers.length;return `${xui()}${n?"":`<div class="card"><h2>${t("two")}</h2>${step(1,"t1","h_add",`<button class="pri" onclick="addSheet()">${t("add")}</button>`)}${step(2,"t2","h_t2")}</div>`}
 <div class="card"><h2>${t(!n?"nothing":up==n?"allok":"some")}</h2><small>${up} / ${n} ${t("tunnels")}</small>${scene()}</div>
-<div class="card stats">${[["down",0],["upl",1]].map(([k,i])=>`<div><small>${t(k)}</small><b>${size(rate[i])}/s</b></div>`).join("")}${["cpu","mem","disk"].map(k=>`<div><small>${t(k)}</small><b>${S.metrics[k]}%</b></div>`).join("")}</div>`},
+<div class="card" id="traffic">${speedCard()}</div>
+<div class="card stats">${["cpu","mem","disk"].map(k=>`<div><small>${t(k)}</small><b>${S.metrics[k]}%</b></div>`).join("")}</div>`},
 servers:()=>`${xui()}<div class="grid">${servers().map((s,i)=>`<div class="card"><div class="row"><div class="grow"><h2>${esc(s.name)}</h2><small class="ltr">${esc(s.ip)}</small></div>${s.peer?state(s.peer.up):""}</div>
 ${(s.locs.length?s.locs:[null]).map((l,k)=>`<div class="step"><div class="grow">${l?chips(l.ports)+`<br><small>${viaName(s,l)}</small>`:`<small>${t("noports")}</small>`}</div><button onclick="portSheet(${i},${k})">${t("editports")}</button></div>`).join("")}${s.peer&&s.peer.ms!=null?`<p class="ltr">${Math.round(s.peer.ms)} ms</p>`:""}
 <div class="row wrap" style="margin-top:12px">${s.peer?`<button onclick="deploySheet(${i})">${t("connect")}</button>`:""}<button class="bad" onclick="delServer(${i})">${t("del")}</button></div></div>`).join("")}</div>`,
@@ -1078,8 +1082,20 @@ settings:()=>`${xui()}<div class="grid">${S.xui.installed&&S.xui.creds?`<div cla
 async function copy(id){try{await navigator.clipboard.writeText($(id).textContent);toast(t("copied"))}catch(e){toast(e.message,true)}}
 async function speedPoll(){let x;try{x=await api("speed")}catch(e){return}if(!$("sp"))return;
 $("sp").innerHTML=x.rows.map((r,i)=>`<div class="step"><div class="grow"><b>${esc(r.name)}</b> ${!x.running&&i==0&&r.down?`<small class="ok">${t("fastest")}</small>`:""}</div><small class="ltr">${r.ms==null?t("failtest"):"↓ "+r.down+"  ↑ "+r.up+" Mbps · "+r.ms+" ms"}</small></div>`).join("")+(x.running?`<p>${t("testing")} ${esc(x.now)}…</p>`:x.error?`<p class="bad">${esc(x.error)}</p>`:"");if(x.running)setTimeout(speedPoll,2000)}
-function sample(){const rx=S.peers.reduce((a,p)=>a+p.rx,0),tx=S.peers.reduce((a,p)=>a+p.tx,0);if(last&&S.time>last[0]){const d=S.time-last[0];rate=[Math.max(0,(rx-last[1])/d),Math.max(0,(tx-last[2])/d)]}last=[S.time,rx,tx]}
-async function load(){try{S=await api("state");sample()}catch(e){S=null}draw();if(S&&!S.xui.installed)poll()}
+let tr=null,win=120;try{win=+localStorage.win||120}catch(e){}
+function chart(){const p=tr?tr.points:[],W=600,H=180,max=Math.max(1024,...p.flat())*1.1,n=p.length;
+const xy=(v,i)=>[n<2?W:i*W/(n-1),H-4-v/max*(H-12)];
+const path=k=>p.map((row,i)=>{const [x,y]=xy(row[k],i);if(!i)return `M${x} ${y}`;const [a,b]=xy(p[i-1][k],i-1),m=(a+x)/2;return `C${m} ${b} ${m} ${y} ${x} ${y}`}).join("");
+const series=(k,c,avg)=>n<2?"":`<path d="${path(k)}L${W} ${H}L0 ${H}Z" fill="var(${c})" opacity=".09"/><path d="${path(k)}" fill="none" stroke="var(${c})" stroke-width="1.6"/><line x1="0" x2="${W}" y1="${xy(avg,0)[1]}" y2="${xy(avg,0)[1]}" stroke="var(${c})" stroke-dasharray="1 5" stroke-linecap="round" stroke-width="1.6"/>`;
+return `<svg id="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${[1,2,3,4].map(i=>`<line x1="0" x2="${W}" y1="${i*H/5}" y2="${i*H/5}" stroke="var(--line)" stroke-dasharray="4 4"/>`).join("")}${series(1,"--mu",tr?tr.avg_down:0)}${series(0,"--ac",tr?tr.avg_up:0)}</svg>`}
+function speedCard(){const x=tr||{up:0,down:0,peak:0,sent:0,received:0,avg_up:0,avg_down:0};
+return `<div class="speedhead"><div><h2>${t("overall")}</h2><small>${t("peak")} <span class="ltr">${size(x.peak)}/s</span></small></div><div class="now"><span class="upc">↑ ${t("upl")} <b>${size(x.up)}/s</b></span><span class="dnc">↓ ${t("down")} <b>${size(x.down)}/s</b></span>
+<select aria-label="${t("overall")}" onchange="setWin(this.value)">${[[120,"2m"],[600,"10m"],[3600,"1h"]].map(([v,l])=>`<option value="${v}" ${v==win?"selected":""}>${l}</option>`).join("")}</select></div></div>${chart()}
+<div class="totals"><div><small>${t("sent")}</small><b>${size(x.sent)}</b></div><div><small>${t("received")}</small><b>${size(x.received)}</b></div><div><small>${t("avg")}</small><b>↑ ${size(x.avg_up)}/s   ↓ ${size(x.avg_down)}/s</b></div></div>`}
+async function pull(){if(!S||tab!="map"||document.hidden)return;try{tr=await api("traffic",{window:win})}catch(e){return}const el=$("traffic");if(el&&!el.contains(document.activeElement))el.innerHTML=speedCard()}
+function setWin(v){win=+v;try{localStorage.win=v}catch(e){}document.activeElement.blur();pull()}
+setInterval(pull,2000);
+async function load(){try{S=await api("state")}catch(e){S=null}draw();pull();if(S&&!S.xui.installed)poll()}
 function go(x){tab=x;draw();scrollTo(0,0);if(x=="relays")speedPoll()}
 function setLang(){lang=lang=="fa"?"en":"fa";try{localStorage.lang=lang}catch(e){}draw()}
 function setTheme(){theme=theme=="dark"?"light":"dark";try{localStorage.theme=theme}catch(e){}draw()}
@@ -1093,7 +1109,7 @@ $("top").innerHTML=`<div class="top"><div>${logo}<nav>${["map","servers","relays
 app.innerHTML=`<div class="row" style="margin-bottom:18px"><div><h1>${t(tab)}</h1><small>${tab=="servers"?t("h_servers"):tab=="relays"?t("h_relays"):`<span class="ltr">v${esc(S.version)}</span>`}</small></div>${tab=="map"||tab=="servers"?`<button class="pri" onclick="addSheet()">+ ${t("add")}</button>`:""}</div><div class="stack">${pages[tab]()}</div>`;beams()}
 async function login(){try{await api("login",{password:$("pw").value});await load()}catch(e){toast(e.message,true)}}
 function changePass(){const v=$("np").value;if(v.length<10)return toast(t("short"),true);api("password",{password:v}).then(()=>toast(t("ok"))).catch(e=>toast(e.message,true))}
-setInterval(async()=>{if(S&&tab=="map"&&!document.hidden&&S.xui.installed&&$("veil").hidden){try{S=await api("state");sample();if(tab=="map")draw()}catch(e){}}},4000);
+setInterval(async()=>{if(S&&tab=="map"&&!document.hidden&&S.xui.installed&&$("veil").hidden){try{S=await api("state");if(tab=="map")draw()}catch(e){}}},4000);
 load();</script></body></html>"""
 
 NAME_RE = r"[a-z0-9-]{1,12}"
@@ -1398,6 +1414,58 @@ def pw_hash(password, salt):
     return hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 200000).hex()
 
 
+# ---------- traffic (counted the same way as the x-ui overview) ----------
+VIRTUAL_IFACES = ("loopback", "docker", "br-", "veth", "virbr", "tun", "tap", "wg", "tailscale", "zt")
+history = collections.deque(maxlen=1800)  # one hour of 2 second samples
+
+
+def net_totals():
+    """(sent, received) bytes since boot over the interfaces x-ui counts."""
+    sent = received = 0
+    with open("/proc/net/dev") as f:
+        for line in f.readlines()[2:]:
+            name, data = line.split(":", 1)
+            name = name.strip()
+            if name in ("lo", "lo0") or name.startswith(VIRTUAL_IFACES):
+                continue
+            v = data.split()
+            received += int(v[0])
+            sent += int(v[8])
+    return sent, received
+
+
+def sample_traffic(last):
+    now, totals = time.time(), net_totals()
+    if last:
+        dt = now - last[0]
+        history.append((now, max(0, totals[0] - last[1][0]) / dt, max(0, totals[1] - last[1][1]) / dt))
+    return now, totals
+
+
+def watch_traffic():
+    last = None
+    while True:
+        try:
+            last = sample_traffic(last)
+        except (OSError, ValueError, IndexError, ZeroDivisionError):
+            last = None
+        time.sleep(2)
+
+
+def traffic(window):
+    window = window if window in (120, 600, 3600) else 120
+    rows = [x for x in list(history) if x[0] >= time.time() - window]
+    step = max(1, -(-len(rows) // 60))  # at most 60 points on the chart
+    points = [[sum(x[k] for x in rows[i:i + step]) / len(rows[i:i + step]) for k in (1, 2)]
+              for i in range(0, len(rows), step)]
+    sent, received = net_totals()
+    return {"points": points, "sent": sent, "received": received,
+            "up": rows[-1][1] if rows else 0, "down": rows[-1][2] if rows else 0,
+            "peak": max((max(x[1], x[2]) for x in rows), default=0),
+            "avg_up": sum(x[1] for x in rows) / len(rows) if rows else 0,
+            "avg_down": sum(x[2] for x in rows) / len(rows) if rows else 0}
+
+
 def make_server(web):
     sessions, fails, lock = {}, {}, threading.Lock()
     base = f"/{web['path']}/"
@@ -1457,6 +1525,8 @@ def make_server(web):
                 if name == "logout":
                     sessions.pop(token, None)
                     return self.reply(200, {}, cookie="")
+                if name == "traffic":  # not behind the lock: keeps updating during long jobs
+                    return self.reply(200, traffic(int(d.get("window", 120))))
                 if name == "password":
                     new = str(d.get("password", ""))
                     if len(new) < 10:
@@ -1639,6 +1709,7 @@ def main():
     if args[:1] == ["app"]:
         return web_start(load())
     if args[:1] == ["web"]:
+        threading.Thread(target=watch_traffic, daemon=True).start()
         return make_server(load()["web"]).serve_forever()
     if args[:1] == ["join"] and len(args) == 2:
         return join(args[1])
