@@ -4,7 +4,7 @@ import base64, collections, contextlib, hashlib, hmac, http.server, io, ipaddres
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "4.2.0"
+VERSION = "5.0.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -942,178 +942,1883 @@ Restart=always
 WantedBy=multi-user.target
 """
 
-PAGE = r"""<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>gretun</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;800&display=swap" media="print" onload="this.media='all'"><style>
-:root{--bg:#f5f6f8;--panel:#fff;--soft:#eef0f4;--line:#e3e6ec;--tx:#111622;--mu:#646d80;--ac:#3461f0;--onac:#fff;--ok:#0f8f62;--bad:#d03a45;--shadow:0 1px 2px #1116220d,0 12px 32px -18px #11162233;color-scheme:light}
-:root[data-t=dark]{--bg:#11141b;--panel:#181c25;--soft:#222734;--line:#2a3040;--tx:#eceef4;--mu:#949cae;--ac:#6c8cff;--onac:#0a0f22;--ok:#47d19a;--bad:#ff737d;--shadow:0 16px 40px -24px #000a;color-scheme:dark}
-*{box-sizing:border-box;margin:0;padding:0}[hidden]{display:none!important}body{background:var(--bg);color:var(--tx);font:14px/1.75 Vazirmatn,system-ui,"Segoe UI",Tahoma,sans-serif;min-height:100vh;-webkit-font-smoothing:antialiased}
-h1{font-size:20px;font-weight:800;letter-spacing:-.01em}h2{font-size:15px;font-weight:700}h3{font-size:13px;font-weight:600;margin-top:20px}p{color:var(--mu);font-size:13px;margin-top:4px}small{color:var(--mu);font-size:12px}.ltr{direction:ltr;unicode-bidi:isolate}
-main{max-width:1120px;margin:auto;padding:24px 20px 110px}
-.top{position:sticky;top:0;z-index:3;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
-.top>div{max-width:1120px;margin:auto;padding:12px 20px;display:flex;align-items:center;gap:18px}.logo{display:flex;align-items:center;gap:9px;font-weight:800;font-size:17px;direction:ltr}.logo i{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--ac);color:var(--onac)}.top .sp{flex:1}
-nav{display:flex;gap:3px;padding:3px;background:var(--soft);border-radius:12px}nav button{display:flex;align-items:center;gap:7px;background:none;border:0;color:var(--mu);padding:6px 13px;border-radius:9px}nav button.on{background:var(--panel);color:var(--tx);box-shadow:var(--shadow)}
-@media(max-width:760px){nav{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:4;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow);border-radius:18px}nav button{flex:1;flex-direction:column;gap:2px;font-size:11px;padding:7px 2px}nav button.on{background:var(--soft)}.top>div{gap:10px}.top{backdrop-filter:none;background:var(--bg)}main{padding-left:10px;padding-right:10px}.card{padding:14px}.board{gap:12px;grid-template-columns:1.35fr 1fr 1fr}.node{padding:7px 5px}.node small{font-size:9.5px;letter-spacing:-.2px}.chip{font-size:11px;padding:0 5px;margin:1px}}
-button,.btn{font:inherit;font-weight:500;cursor:pointer;border:1px solid var(--line);border-radius:10px;padding:8px 14px;background:var(--panel);color:var(--tx);transition:background .15s,border-color .15s,transform .1s;text-decoration:none;display:inline-block;text-align:center}button:hover,.btn:hover{border-color:var(--mu)}button:active{transform:scale(.98)}button:disabled{opacity:.55;cursor:wait}
-:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
-.pri{background:var(--ac);border-color:var(--ac);color:var(--onac);font-weight:700}.pri:hover{filter:brightness(1.08);border-color:var(--ac)}.bad{color:var(--bad)}.ok{color:var(--ok)}.w{display:block;width:100%;margin-top:14px;padding:11px}
-svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;min-width:0;box-shadow:var(--shadow)}.stack{display:grid;gap:16px}.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}
-.row{display:flex;justify-content:space-between;align-items:center;gap:10px}.wrap{flex-wrap:wrap}.grow{flex:1;min-width:0;overflow-wrap:anywhere}
-.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-inline-end:6px;box-shadow:0 0 0 3px color-mix(in srgb,currentColor 18%,transparent)}
-.chip{display:inline-block;background:var(--soft);border-radius:7px;padding:0 9px;font-size:12px;margin:2px;direction:ltr;font-variant-numeric:tabular-nums}
-.step{display:flex;gap:14px;align-items:center;border-top:1px solid var(--line);padding:13px 0}.step:last-child{padding-bottom:0}.num{width:28px;height:28px;border-radius:50%;background:var(--soft);display:grid;place-items:center;font-weight:700;flex:none}
-.board{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(22px,7vw,110px);align-items:center;margin-top:18px;background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:18px 18px;border-radius:12px;padding:14px 4px}
-.col{display:grid;gap:10px;position:relative;z-index:1}.node{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 12px;box-shadow:var(--shadow);overflow-wrap:anywhere}.node b{display:block}.node small{display:block;font-size:11px}.node.hub{background:var(--ac);border-color:var(--ac);color:var(--onac)}.node.hub small{color:inherit;opacity:.8}.node.off{border-style:dashed}
-#beams{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#beams path{fill:none;stroke:var(--line);stroke-width:2}#beams path.run{stroke:var(--ac);stroke-dasharray:14 90;stroke-linecap:round;animation:beam 2.4s linear infinite}#beams path.down{stroke:var(--bad);stroke-dasharray:4 6}@keyframes beam{from{stroke-dashoffset:104}to{stroke-dashoffset:0}}
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);padding:0;overflow:hidden}.stats div{background:var(--panel);padding:16px 20px}.stats b{display:block;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
-label{display:block;margin-top:12px;font-size:13px;font-weight:500}input,select,textarea{width:100%;padding:10px 12px;margin-top:5px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--tx);font:inherit;direction:ltr}input:focus,select:focus,textarea:focus{border-color:var(--ac)}textarea{min-height:110px;font-size:12px}
-.login{min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(700px 420px at 50% 0,color-mix(in srgb,var(--ac) 16%,transparent),transparent 70%)}.login form{width:100%;max-width:360px}.login .logo{justify-content:center;margin-bottom:18px;font-size:22px}
-#veil{position:fixed;inset:0;background:#0b0e1580;backdrop-filter:blur(4px);display:flex;align-items:flex-end;justify-content:center;z-index:5}@media(min-width:640px){#veil{align-items:center}}
-#sheet{width:100%;max-width:500px;max-height:90vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:20px 20px 0 0;padding:22px;box-shadow:var(--shadow);animation:rise .18s ease-out}@media(min-width:640px){#sheet{border-radius:20px}}@keyframes rise{from{opacity:0;transform:translateY(14px)}}
-pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-all;background:var(--soft);padding:12px;border-radius:10px;font-size:11px;max-height:220px;overflow:auto;margin-top:10px}pre:empty{display:none}
-#toast{position:fixed;top:14px;left:14px;right:14px;max-width:440px;margin:auto;background:var(--tx);color:var(--bg);border-radius:12px;padding:10px 16px;z-index:9;white-space:pre-line;box-shadow:var(--shadow)}#toast:empty{display:none}#toast.err{background:var(--bad);color:#fff}
-.speedhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}.now{display:flex;gap:16px;align-items:center;flex-wrap:wrap}.now b{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}.now select{width:auto;margin:0;padding:5px 10px}
-.upc{color:var(--ac)}.dnc{color:var(--mu)}#chart{display:block;width:100%;height:190px;margin-top:14px;direction:ltr}#chart *{vector-effect:non-scaling-stroke}
-.totals{display:grid;grid-template-columns:1fr 1fr 1.6fr;border-top:1px solid var(--line);margin-top:12px;padding-top:12px;gap:14px}.totals b{display:block;font-size:17px;direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}[dir=rtl] .totals b{text-align:right}@media(max-width:560px){.totals{grid-template-columns:1fr 1fr}}
-</style></head><body><div id="top"></div><main id="app"></main><div id="veil" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div><div id="toast" role="status"></div><script>
-const T={fa:{pass:"رمز عبور",login:"ورود",logout:"خروج",map:"نقشه",servers:"سرورها",relays:"واسطه‌ها",settings:"تنظیمات",
-add:"ایجاد تانل",name:"نام سرور (انگلیسی)",ip:"IP سرور خارج",sshu:"یوزر SSH",sshp:"رمز SSH (ذخیره نمی‌شود)",sshport:"پورت SSH",ports:"پورت‌ها، با کاما",h_add:"تانل روی هر دو طرف ساخته می‌شود و پورت‌ها بعد از انتخاب واسطه فعال می‌شوند. اگر رمز را خالی بگذارید، دستور نصب دستی می‌گیرید.",
-h_servers:"سرورهای خارج شما و پورت‌هایشان.",h_relays:"واسطه کانفیگ VLESS یک سرور خارج است. هر تانل از یکی از واسطه‌ها می‌رود.",addrelay:"تعریف واسطه",which:"این کانفیگ مال کدام سرور است",cfg:"لینک VLESS یا JSON (از پنل اصلی، مال همین سرور)",keep:"کانفیگ فعلی بماند",existing:"کانفیگ‌های موجود x-ui",newone:"— کانفیگ جدید —",members:"کدام لوکیشن‌ها از این واسطه رد شوند",needserver:"اول یک تانل ایجاد کنید.",norelay:"هنوز واسطه‌ای ندارید. همه مستقیم وصل می‌شوند.",
-direct:"مستقیم",via:"از طریق",on:"وصل",off:"قطع",tunnels:"تانل برقرار",nothing:"هنوز تانلی نیست",allok:"همه‌چیز وصل است",some:"بعضی تانل‌ها قطع‌اند",two:"دو قدم تا اولین تانل",t1:"سرور خارج را اضافه کنید",t2:"واسطه تعریف کنید",h_t2:"هر تانل باید از یک واسطه (VLESS یک سرور خارج) برود.",
-editports:"پورت‌ها",edit:"ویرایش",del:"حذف",save:"ذخیره",cancel:"انصراف",yes:"بله",delq:"پورت‌های این سرور غیرفعال و تانلش حذف شود؟",connect:"ساخت دوباره تانل",noports:"بدون پورت",
-down:"دریافت",upl:"ارسال",s_one:"۱. واسطه‌ها",s_two:"۲. هر تانل از کدام واسطه برود",h_one:"سرور را انتخاب کنید و کانفیگ VLESS همان سرور را بدهید. مسیر تانل‌ها را بعداً در بخش ۲ انتخاب می‌کنید.",delrelay:"این واسطه حذف شود؟ تانل‌های آن تا انتخاب واسطهٔ دیگر غیرفعال می‌شوند.",nor:"واسطه انتخاب نشده (غیرفعال)",pick:"انتخاب واسطه",user:"نام کاربری",iran:"ایران",relay1:"واسطه",cert:"دانلود گواهی",newpass:"تغییر رمز پنل",short:"رمز باید حداقل ۱۰ حرف باشد",h_cert:"برای اینکه کروم رمز را ذخیره کند، گواهی را دانلود و در سیستم خود به‌عنوان معتبر نصب کنید.",overall:"سرعت کل",peak:"بیشترین",sent:"ارسال‌شده",received:"دریافت‌شده",avg:"میانگین بازه",h_ssl:"گواهی معتبر برای پنل. با توکن کلادفلر (دسترسی Edit zone DNS) رکورد دامنه هم خودکار ساخته می‌شود و پورت ۸۰ لازم نیست.",domain:"دامنهٔ پنل",getssl:"گرفتن SSL",sslwait:"در حال گرفتن گواهی، حدود یک دقیقه…",sslnew:"چند ثانیه صبر کنید، بعد پنل را از این آدرس باز کنید:",open:"باز کردن",cpu:"پردازنده",mem:"حافظه",disk:"دیسک",
-xmissing:"x-ui روی این سرور نصب نیست.",install:"نصب x-ui",installing:"در حال نصب، چند دقیقه طول می‌کشد…",failed:"نصب ناموفق بود. گزارش را ببینید.",creds:"ورود به پنل x-ui",copy:"کپی",copied:"کپی شد",restart:"راه‌اندازی مجدد تانل‌ها",theme:"تم روشن / تیره",
-speed:"تست سرعت واسطه‌ها",h_speed:"سرعت هر کانفیگ از ایران تا اینترنت. هر کدام تا ۳۰ مگابایت مصرف می‌کند.",start:"شروع تست",testing:"در حال تست",fastest:"سریع‌ترین",failtest:"وصل نشد",
-iran2:"ایران دوم",h_iran2:"IP ایران دوم را بدهید؛ دستورها را روی سرورهای خارج و کد را روی ایران دوم وارد کنید. کد محرمانه است.",otherip:"IP ایران دوم",export:"ساخت کد",dns:"انتقال دامنه به این سرور",token:"توکن کلادفلر",zone:"دامنه اصلی",record:"رکورد کامل",
-ok:"انجام شد",wait:"در حال انجام…",building:"در حال ساخت تانل، تا یک دقیقه…",clash:"این پورت‌ها در x-ui استفاده شده‌اند. غیرفعال شوند؟",result:"نتیجه"},
-en:{pass:"Password",login:"Sign in",logout:"Sign out",map:"Map",servers:"Servers",relays:"Relays",settings:"Settings",
-add:"Create tunnel",name:"Server name",ip:"Foreign server IP",sshu:"SSH user",sshp:"SSH password (not stored)",sshport:"SSH port",ports:"Ports, comma separated",h_add:"The tunnel is built on both sides; ports turn on once you pick a relay. Leave the password empty to get a manual command.",
-h_servers:"Your foreign servers and their ports.",h_relays:"A relay sends a location's traffic through another server (e.g. Germany through Turkey).",addrelay:"Set up a relay",which:"Which server is this config for",cfg:"VLESS link or JSON (from your main panel, for that server)",keep:"Keep the current config",existing:"Configs already in x-ui",newone:"— new config —",members:"Locations that go through this relay",needserver:"Create a tunnel first.",norelay:"No relay yet. Everything connects directly.",
-direct:"Direct",via:"Via",on:"Up",off:"Down",tunnels:"tunnels up",nothing:"No tunnel yet",allok:"Everything is connected",some:"Some tunnels are down",two:"Two steps to your first tunnel",t1:"Add a foreign server",t2:"Set up a relay",h_t2:"Every tunnel goes through a relay (the VLESS of a foreign server).",
-editports:"Ports",edit:"Edit",del:"Delete",save:"Save",cancel:"Cancel",yes:"Yes",delq:"Disable this server's ports and remove its tunnel?",connect:"Rebuild tunnel",noports:"No ports",
-down:"Received",upl:"Sent",s_one:"1. Relays",s_two:"2. Which relay each tunnel uses",h_one:"Pick the server and give its VLESS config. Choose tunnel routes afterwards in section 2.",delrelay:"Delete this relay? Its tunnels stay off until you pick another.",nor:"No relay chosen (off)",pick:"Choose a relay",user:"Username",iran:"Iran",relay1:"Relay",cert:"Download certificate",newpass:"Change panel password",short:"At least 10 characters",h_cert:"Chrome saves the password only after you install this certificate as trusted on your device.",overall:"Overall speed",peak:"Peak",sent:"Sent",received:"Received",avg:"Average over window",h_ssl:"Trusted certificate for the panel. With a Cloudflare token (Edit zone DNS) the record is created too and port 80 is not needed.",domain:"Panel domain",getssl:"Get SSL",sslwait:"Getting the certificate, about a minute…",sslnew:"Wait a few seconds, then open the panel here:",open:"Open",cpu:"CPU",mem:"Memory",disk:"Disk",
-xmissing:"x-ui is not installed on this server.",install:"Install x-ui",installing:"Installing, a few minutes…",failed:"Install failed. See the log.",creds:"x-ui panel sign-in",copy:"Copy",copied:"Copied",restart:"Restart tunnels",theme:"Light / dark theme",
-speed:"Relay speed test",h_speed:"Speed of each config from Iran to the internet. Up to 30 MB each.",start:"Start test",testing:"Testing",fastest:"Fastest",failtest:"failed",
-iran2:"Second Iran",h_iran2:"Give the second Iran IP; run the commands on the foreign servers and paste the code on the second Iran. The code is secret.",otherip:"Second Iran IP",export:"Make code",dns:"Point the domain to this server",token:"Cloudflare token",zone:"Zone",record:"Full record",
-ok:"Done",wait:"Working…",building:"Building the tunnel, up to a minute…",clash:"These ports are used in x-ui. Disable them?",result:"Result"}};
-let lang="fa",theme=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark",tab="map",S=null,timer;try{lang=localStorage.lang||"fa";theme=localStorage.theme||theme}catch(e){}
-const $=id=>document.getElementById(id),t=k=>T[lang][k],val=id=>$(id).value.trim();
-const esc=v=>String(v).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
-const size=n=>{const u=["B","KB","MB","GB","TB"];let i=0;while(n>=1024&&i<4){n/=1024;i++}return n.toFixed(i?1:0)+" "+u[i]};
-const icons={map:"M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14",servers:"M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01",relays:"M5 19a2 2 0 100-4 2 2 0 000 4zM19 9a2 2 0 100-4 2 2 0 000 4zM12 14a2 2 0 100-4 2 2 0 000 4zM6.500 16l4-3M13.500 11l4-3",settings:"M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4"};
-const icon=k=>`<svg class="i" viewBox="0 0 24 24"><path d="${icons[k]}"/></svg>`;
-function toast(m,err){clearTimeout(timer);const e=$("toast");e.textContent=m;e.className=err?"err":"";if(m)timer=setTimeout(()=>e.textContent="",err?9000:3000)}
-function busy(m){toast(m);clearTimeout(timer)}
-async function api(a,d={}){const r=await fetch("api/"+a,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(d)});
-const j=await r.json();if(r.status==401&&a!="login"){S=null;closeSheet();draw()}if(!r.ok)throw Error(j.error||r.status);return j}
-function sheet(h){$("sheet").innerHTML=h;$("veil").hidden=false}
-function closeSheet(){$("veil").hidden=true;$("sheet").innerHTML=""}
-$("veil").onclick=e=>{if(e.target.id=="veil")closeSheet()};addEventListener("keydown",e=>{if(e.key=="Escape")closeSheet()});
-async function call(a,d){let j=await api(a,d);if(j.clash){if(!confirm(t("clash")+" "+j.clash))throw Error(t("cancel"));j=await api(a,{...d,replace:true})}return j}
-async function run(btn,a,d={},out,msg){if(btn)btn.disabled=true;busy(t(msg||"wait"));
-try{const j=await call(a,d);if(out){$(out).textContent=j.text;toast(t("ok"))}else{closeSheet();await load();toast(t("ok"));if(j.text)sheet(`<h2>${t("result")}</h2><pre>${esc(j.text)}</pre>`)}}
-catch(e){toast(e.message,true)}finally{if(btn)btn.disabled=false}}
-const field=(id,label,type="text",v="")=>`<label>${t(label)}<input id="${id}" type="${type}" value="${esc(v)}" autocapitalize="off" autocomplete="off"></label>`;
-const state=ok=>`<span class="${ok?"ok":"bad"}"><span class="dot"></span>${t(ok?"on":"off")}</span>`;
-const chips=p=>p.map(x=>`<span class="chip">${x}</span>`).join("")||`<small>${t("noports")}</small>`;
-/* one "server" = a tunnel plus the ports whose target is that server */
-function servers(){const used=new Set();const list=S.peers.map(p=>{const locs=S.locations.filter(l=>l.address==p.ip);locs.forEach(l=>used.add(l));return {name:p.name,ip:p.ip,peer:p,locs}});
-S.locations.filter(l=>!used.has(l)).forEach(l=>{let s=list.find(x=>x.ip==l.address);if(!s){s={name:l.name,ip:l.address,peer:null,locs:[]};list.push(s)}s.locs.push(l)});
-return list.map(s=>({...s,ports:s.locs.flatMap(l=>l.ports),via:(s.locs.find(l=>l.via!="direct"&&l.via!=s.name)||s.locs[0]||{}).via||"direct"}))}
-const viaName=(s,l)=>l.via=="direct"?`<span class="bad">${t("nor")}</span>`:t("via")+" "+esc(l.via);
-function addSheet(){sheet(`<h2>${t("add")}</h2><p>${t("h_add")}</p>${field("rn","name")}${field("ri","ip")}${field("su","sshu","text","root")}${field("sp_","sshp","password")}${field("so","sshport","text","22")}${field("wp","ports")}<button class="pri w" onclick="create(this)">${t("add")}</button>`)}
-async function create(btn){const d={name:val("rn").toLowerCase(),ip:val("ri"),ssh_user:val("su"),ssh_pass:$("sp_").value,ssh_port:val("so")},ports=val("wp");
-btn.disabled=true;busy(t("building"));try{const have=S.peers.find(p=>p.name==d.name&&p.ip==d.ip);let j={};
-if(!have)j=await api("relay",d);else if(d.ssh_pass)j=await api("deploy",d);
-if(ports){const old=S.locations.find(l=>l.name==d.name);await call("location",{name:d.name,address:d.ip,ports,via:old?old.via:"direct"})}
-closeSheet();await load();toast(t("ok"));if(j.text)sheet(`<h2>${t("result")}</h2><pre>${esc(j.text)}</pre>`);else if(!d.ssh_pass&&!have){sheet(`<h2>${t("result")}</h2><pre id="oc"></pre>`);run(null,"commands",{},"oc")}}
-catch(e){await load();toast(e.message,true)}finally{btn.disabled=false}}
-function portSheet(i,k){const s=servers()[i],l=s.locs[k]||{ports:[]};
-sheet(`<h2>${t("editports")}: ${esc(s.name)}</h2>${field("wp","ports","text",l.ports.join(","))}<button class="pri w" onclick="savePorts(this,${i},${k})">${t("save")}</button>`)}
-function savePorts(b,i,k){const s=servers()[i],l=s.locs[k]||{name:s.name,address:s.ip,via:"direct"};run(b,"location",{name:l.name,address:l.address,via:l.via,ports:val("wp")})}
-function delServer(i){const s=servers()[i];if(confirm(s.name+": "+t("delq")))run(null,"delserver",{name:s.peer?s.peer.name:"",ip:s.ip})}
-function deploySheet(i){const s=servers()[i];sheet(`<h2>${t("connect")}: ${esc(s.name)}</h2>${field("su","sshu","text","root")}${field("sp_","sshp","password")}${field("so","sshport","text","22")}<button class="pri w" onclick="run(this,'deploy',{name:servers()[${i}].peer.name,ssh_user:val('su'),ssh_pass:$('sp_').value,ssh_port:val('so')},null,'building')">${t("connect")}</button>`)}
-let tags=[];
-async function relaySheet(name){if(!S.peers.length){toast(t("needserver"),true);return addSheet()}try{tags=(await api("outbounds")).tags}catch(e){tags=[]}
-sheet(`<h2>${t("addrelay")}</h2><p>${t("h_one")}</p><label>${t("which")}<select id="rp" onchange="relayForm()">${S.peers.map(p=>`<option ${p.name==name?"selected":""}>${esc(p.name)}</option>`).join("")}</select></label><div id="rf"></div>`);relayForm()}
-function relayForm(){const p=S.peers.find(x=>x.name==val("rp"));
-$("rf").innerHTML=`${p.out||tags.length?`<label>${t("existing")}<select id="kf"><option value="">${p.out?t("keep"):t("newone")}</option>${tags.map(x=>`<option>${esc(x)}</option>`).join("")}</select></label>`:""}
-<label>${t("cfg")}<textarea id="kl" spellcheck="false" placeholder="vless://…"></textarea></label><button class="pri w" onclick="run(this,'via',{name:val('rp'),link:val('kl'),from:$('kf')?$('kf').value:''})">${t("save")}</button>`}
-function delRelay(n){if(confirm(n+": "+t("delrelay")))run(null,"relay_del",{name:n})}
-function setRoute(el,i){const l=S.locations[i];el.disabled=true;run(null,"route",{name:l.name,via:el.value}).then(draw)}
-function scene(){const rel=S.peers.filter(p=>p.relay),list=servers();
-const relNodes=rel.map(p=>`<div class="node" data-r="${esc(p.name)}"><b><span class="${p.up?"ok":"bad"}"><span class="dot"></span></span>${esc(p.name)}</b><small>${t("relay1")}${p.ms!=null?` <span class="ltr">${Math.round(p.ms)} ms</span>`:""}</small></div>`).join("")||`<div class="node off"><small>${t("norelay")}</small></div>`;
-const srv=list.map((s,i)=>`<div class="node ${s.locs.every(l=>l.via=="direct")?"off":""}" data-s="${i}"><b>${esc(s.name)}</b><small class="ltr">${esc(s.ip)}</small>${chips(s.ports)}</div>`).join("")||`<div class="node off"><small>${t("nothing")}</small></div>`;
-return `<div class="board" id="board"><svg id="beams"></svg><div class="col"><div class="node hub" id="hub"><b>${t("iran")}</b><small class="ltr">${esc(S.ip)}</small></div></div><div class="col">${relNodes}</div><div class="col">${srv}</div></div>`}
-function beams(){const svg=$("beams");if(!svg)return;const box=$("board").getBoundingClientRect(),rtl=lang=="fa";
-const pt=(el,end)=>{const r=el.getBoundingClientRect(),right=end!=rtl;return [(right?r.right:r.left)-box.left,r.top+r.height/2-box.top]};
-const line=(a,b,up)=>{const [x1,y1]=pt(a,true),[x2,y2]=pt(b,false),m=(x1+x2)/2,d=`M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}`;return `<path d="${d}"/><path class="${up?"run":"down"}" d="${d}"/>`};
-let h="";const relEl=n=>[...document.querySelectorAll("[data-r]")].find(e=>e.dataset.r==n);
-S.peers.filter(p=>p.relay).forEach(p=>h+=line($("hub"),relEl(p.name),p.up));
-servers().forEach((s,i)=>new Set(s.locs.map(l=>l.via)).forEach(v=>{const a=relEl(v),p=S.peers.find(x=>x.name==v);if(a)h+=line(a,document.querySelector(`[data-s="${i}"]`),p.up&&(!s.peer||s.peer.up))}));
-svg.innerHTML=h}
-addEventListener("resize",beams);document.fonts.ready.then(beams);
-function xui(){if(S.xui.installed)return "";return `<div class="card"><h2 class="bad">x-ui</h2><p>${t("xmissing")}</p><button class="pri w" id="ib" onclick="installXui()">${t("install")}</button><p id="ist"></p><pre id="log"></pre></div>`}
-function installXui(){api("xui_install").then(poll).catch(e=>toast(e.message,true))}
-async function poll(){let x;try{x=await api("xui_log")}catch(e){return}if($("log"))$("log").textContent=x.log;if($("ist"))$("ist").textContent=x.running?t("installing"):x.failed?t("failed"):"";if($("ib"))$("ib").disabled=x.running;if(x.running)setTimeout(poll,3000);else if(x.installed&&S&&!S.xui.installed)load()}
-const step=(n,title,hint,btn)=>`<div class="step"><span class="num">${n}</span><div class="grow"><b>${t(title)}</b>${hint?`<p>${t(hint)}</p>`:""}</div>${btn||""}</div>`;
-const pages={
-map:()=>{const up=S.peers.filter(p=>p.up).length,n=S.peers.length;return `${xui()}${n?"":`<div class="card"><h2>${t("two")}</h2>${step(1,"t1","h_add",`<button class="pri" onclick="addSheet()">${t("add")}</button>`)}${step(2,"t2","h_t2")}</div>`}
-<div class="card"><h2>${t(!n?"nothing":up==n?"allok":"some")}</h2><small>${up} / ${n} ${t("tunnels")}</small>${scene()}</div>
-<div class="card" id="traffic">${speedCard()}</div>
-<div class="card stats">${["cpu","mem","disk"].map(k=>`<div><small>${t(k)}</small><b>${S.metrics[k]}%</b></div>`).join("")}</div>`},
-servers:()=>`${xui()}<div class="grid">${servers().map((s,i)=>`<div class="card"><div class="row"><div class="grow"><h2>${esc(s.name)}</h2><small class="ltr">${esc(s.ip)}</small></div>${s.peer?state(s.peer.up):""}</div>
-${(s.locs.length?s.locs:[null]).map((l,k)=>`<div class="step"><div class="grow">${l?chips(l.ports)+`<br><small>${viaName(s,l)}</small>`:`<small>${t("noports")}</small>`}</div><button onclick="portSheet(${i},${k})">${t("editports")}</button></div>`).join("")}${s.peer&&s.peer.ms!=null?`<p class="ltr">${Math.round(s.peer.ms)} ms</p>`:""}
-<div class="row wrap" style="margin-top:12px">${s.peer?`<button onclick="deploySheet(${i})">${t("connect")}</button>`:""}<button class="bad" onclick="delServer(${i})">${t("del")}</button></div></div>`).join("")}</div>`,
-relays:()=>{const rel=S.peers.filter(p=>p.relay);
-return `<h2>${t("s_one")}</h2>${rel.length?`<div class="grid">${rel.map(p=>`<div class="card"><div class="row"><h2>${esc(p.name)}</h2>${state(p.up)}</div><small class="ltr">${esc(p.ip)}</small>
-<div class="row wrap" style="margin-top:12px"><button onclick="relaySheet('${esc(p.name)}')">${t("edit")}</button><button class="bad" onclick="delRelay('${esc(p.name)}')">${t("del")}</button></div></div>`).join("")}</div>`:`<div class="card"><p>${t("norelay")}</p></div>`}
-<button class="pri w" style="margin:0" onclick="relaySheet()">+ ${t("addrelay")}</button>
-<h2>${t("s_two")}</h2><div class="card">${S.locations.map((l,i)=>{const opts=rel,cur=opts.some(p=>p.name==l.via)?l.via:"direct";
-return `<div class="step"><div class="grow"><b>${esc(l.name)}</b> <small class="ltr">${esc(l.address)}</small><br>${chips(l.ports)}</div><select style="width:150px" aria-label="${t("via")} ${esc(l.name)}" onchange="setRoute(this,${i})"><option value="direct">${t("pick")}</option>${opts.map(p=>`<option value="${esc(p.name)}" ${cur==p.name?"selected":""}>${t("via")} ${esc(p.name)}</option>`).join("")}</select></div>`}).join("")||`<p>${t("needserver")}</p>`}</div>
-<div class="card"><h2>${t("speed")}</h2><p>${t("h_speed")}</p><button class="w" onclick="api('speed_start').then(speedPoll).catch(e=>toast(e.message,true))">${t("start")}</button><div id="sp"></div></div>`},
-settings:()=>`${xui()}<div class="grid">${S.xui.installed&&S.xui.creds?`<div class="card"><h2>x-ui</h2><p>${t("creds")}</p><pre id="cr">${esc(S.xui.creds)}</pre><button class="w" onclick="copy('cr')">${t("copy")}</button></div>`:""}
-<div class="card"><h2>${t("iran2")}</h2><p>${t("h_iran2")}</p>${field("oi","otherip","text",S.other)}<button class="w" onclick="run(this,'iran2',{ip:val('oi')},'oe')">${t("export")}</button><pre id="oe"></pre><button class="w" onclick="copy('oe')">${t("copy")}</button></div>
-<div class="card"><h2>${t("dns")}</h2>${field("dt","token","password")}${field("dz","zone")}${field("dn","record")}<button class="w" onclick="run(this,'dns',{token:val('dt'),zone:val('dz'),name:val('dn')})">${t("save")}</button></div>
-<div class="card"><h2>SSL</h2><p>${t("h_ssl")}</p>${field("sd","domain")}${field("st","token","password")}<button class="pri w" onclick="getSsl(this)">${t("getssl")}</button><pre id="ssl"></pre></div>
-<form class="card" onsubmit="changePass();return false"><h2>${t("newpass")}</h2><input name="username" autocomplete="username" value="admin" hidden><label>${t("pass")}<input id="np" type="password" autocomplete="new-password" minlength="10"></label><button class="w" type="submit">${t("save")}</button><p>${t("h_cert")}</p><a class="btn w" href="gretun.crt" download>${t("cert")}</a></form>
-<div class="card"><button class="w" style="margin:0" onclick="run(this,'restart')">${t("restart")}</button><button class="w" onclick="setTheme()">${t("theme")}</button><button class="w bad" onclick="run(this,'logout')">${t("logout")}</button></div></div>`};
-async function copy(id){try{await navigator.clipboard.writeText($(id).textContent);toast(t("copied"))}catch(e){toast(e.message,true)}}
-async function speedPoll(){let x;try{x=await api("speed")}catch(e){return}if(!$("sp"))return;
-$("sp").innerHTML=x.rows.map((r,i)=>`<div class="step"><div class="grow"><b>${esc(r.name)}</b> ${!x.running&&i==0&&r.down?`<small class="ok">${t("fastest")}</small>`:""}</div><small class="ltr">${r.ms==null?t("failtest"):"↓ "+r.down+"  ↑ "+r.up+" Mbps · "+r.ms+" ms"}</small></div>`).join("")+(x.running?`<p>${t("testing")} ${esc(x.now)}…</p>`:x.error?`<p class="bad">${esc(x.error)}</p>`:"");if(x.running)setTimeout(speedPoll,2000)}
-let tr=null,win=120;try{win=+localStorage.win||120}catch(e){}
-function chart(){const p=tr?tr.points:[],W=600,H=180,max=Math.max(1024,...p.flat())*1.1,n=p.length;
-const xy=(v,i)=>[n<2?W:i*W/(n-1),H-4-v/max*(H-12)];
-const path=k=>p.map((row,i)=>{const [x,y]=xy(row[k],i);if(!i)return `M${x} ${y}`;const [a,b]=xy(p[i-1][k],i-1),m=(a+x)/2;return `C${m} ${b} ${m} ${y} ${x} ${y}`}).join("");
-const series=(k,c,avg)=>n<2?"":`<path d="${path(k)}L${W} ${H}L0 ${H}Z" fill="var(${c})" opacity=".09"/><path d="${path(k)}" fill="none" stroke="var(${c})" stroke-width="1.6"/><line x1="0" x2="${W}" y1="${xy(avg,0)[1]}" y2="${xy(avg,0)[1]}" stroke="var(${c})" stroke-dasharray="1 5" stroke-linecap="round" stroke-width="1.6"/>`;
-return `<svg id="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${[1,2,3,4].map(i=>`<line x1="0" x2="${W}" y1="${i*H/5}" y2="${i*H/5}" stroke="var(--line)" stroke-dasharray="4 4"/>`).join("")}${series(1,"--mu",tr?tr.avg_down:0)}${series(0,"--ac",tr?tr.avg_up:0)}</svg>`}
-function speedCard(){const x=tr||{up:0,down:0,peak:0,sent:0,received:0,avg_up:0,avg_down:0};
-return `<div class="speedhead"><div><h2>${t("overall")}</h2><small>${t("peak")} <span class="ltr">${size(x.peak)}/s</span></small></div><div class="now"><span class="upc">↑ ${t("upl")} <b>${size(x.up)}/s</b></span><span class="dnc">↓ ${t("down")} <b>${size(x.down)}/s</b></span>
-<select aria-label="${t("overall")}" onchange="setWin(this.value)">${[[120,"2m"],[600,"10m"],[3600,"1h"]].map(([v,l])=>`<option value="${v}" ${v==win?"selected":""}>${l}</option>`).join("")}</select></div></div>${chart()}
-<div class="totals"><div><small>${t("sent")}</small><b>${size(x.sent)}</b></div><div><small>${t("received")}</small><b>${size(x.received)}</b></div><div><small>${t("avg")}</small><b>↑ ${size(x.avg_up)}/s   ↓ ${size(x.avg_down)}/s</b></div></div>`}
-async function pull(){if(!S||tab!="map"||document.hidden)return;try{tr=await api("traffic",{window:win})}catch(e){return}const el=$("traffic");if(el&&!el.contains(document.activeElement))el.innerHTML=speedCard()}
-function setWin(v){win=+v;try{localStorage.win=v}catch(e){}document.activeElement.blur();pull()}
-setInterval(pull,2000);
-async function load(){try{S=await api("state")}catch(e){S=null}draw();pull();if(S&&!S.xui.installed)poll()}
-function go(x){tab=x;draw();scrollTo(0,0);if(x=="relays")speedPoll()}
-function setLang(){lang=lang=="fa"?"en":"fa";try{localStorage.lang=lang}catch(e){}draw()}
-function setTheme(){theme=theme=="dark"?"light":"dark";try{localStorage.theme=theme}catch(e){}draw()}
-const logo=`<span class="logo"><i>${icon("relays")}</i>gretun</span>`;
-function draw(){const h=document.documentElement;h.lang=lang;h.dir=lang=="fa"?"rtl":"ltr";h.dataset.t=theme;const lb=`<button type="button" onclick="setLang()">${lang=="fa"?"EN":"فا"}</button>`;
-const app=$("app");app.style.cssText=S?"":"max-width:none;padding:0";
-if(!S){$("top").innerHTML="";app.innerHTML=`<div class="login"><form class="card" method="post" action="#" onsubmit="login();return false">${logo}
-<label>${t("user")}<input name="username" autocomplete="username" value="admin" readonly></label><label>${t("pass")}<input id="pw" name="password" type="password" autocomplete="current-password" required autofocus></label>
-<button class="pri w" type="submit">${t("login")}</button><div class="row" style="margin-top:14px"><a href="gretun.crt" download><small>${t("cert")}</small></a>${lb}</div></form></div>`;return}
-$("top").innerHTML=`<div class="top"><div>${logo}<nav>${["map","servers","relays","settings"].map(k=>`<button class="${tab==k?"on":""}" onclick="go('${k}')">${icon(k)}${t(k)}</button>`).join("")}</nav><span class="sp"></span>${lb}</div></div>`;
-app.innerHTML=`<div class="row" style="margin-bottom:18px"><div><h1>${t(tab)}</h1><small>${tab=="servers"?t("h_servers"):tab=="relays"?t("h_relays"):`<span class="ltr">v${esc(S.version)}</span>`}</small></div>${tab=="map"||tab=="servers"?`<button class="pri" onclick="addSheet()">+ ${t("add")}</button>`:""}</div><div class="stack">${pages[tab]()}</div>`;beams()}
-async function login(){try{await api("login",{password:$("pw").value});await load()}catch(e){toast(e.message,true)}}
-async function getSsl(b){const d={domain:val("sd"),token:val("st")};if(!d.domain)return;b.disabled=true;busy(t("sslwait"));
-try{const j=await api("ssl",d);toast(t("ok"));sheet(`<h2>SSL ✓</h2><p>${t("sslnew")}</p><pre>${esc(j.text)}</pre><a class="btn pri w" href="${esc(j.text)}">${t("open")}</a>`)}catch(e){toast(e.message,true)}finally{b.disabled=false}}
-function changePass(){const v=$("np").value;if(v.length<10)return toast(t("short"),true);api("password",{password:v}).then(()=>toast(t("ok"))).catch(e=>toast(e.message,true))}
-setInterval(async()=>{if(S&&tab=="map"&&!document.hidden&&S.xui.installed&&$("veil").hidden){try{S=await api("state");if(tab=="map")draw()}catch(e){}}},4000);
-load();</script></body></html>"""
+PAGE = r"""<!doctype html>
+<html lang="fa" dir="rtl" data-t="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>gretun — کنسول ریل مسیرها</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600;700;800&display=swap" media="print" onload="this.media=\'all\'">
+<style>
+/* ============ 1. Tokens ============ */
+:root{
+  --bg:#0B1017; --bg-2:#0E1621;
+  --heading:#F5FAFF; --text:#E8EEF7; --muted:#93A2B8; --faint:#7E8EA5;
+  --accent:#35D6C4; --accent-ink:#35D6C4; --on-accent:#04211E;
+  --info:#7AA2FF; --info-ink:#9DB8FF; --warn:#FFB454; --warn-ink:#FFB454; --bad:#FF6B7F; --bad-ink:#FF8595;
+  --ok-ink:#35D6C4;
+  --glass:rgba(18,28,41,.62); --glass-2:rgba(255,255,255,.045); --glass-3:rgba(255,255,255,.075);
+  --glass-border:rgba(255,255,255,.105); --glass-border-2:rgba(255,255,255,.18);
+  --surface:rgba(19,29,43,.66); --surface-2:rgba(255,255,255,.045); --input:rgba(6,12,20,.55);
+  --border:rgba(255,255,255,.085); --border-2:rgba(255,255,255,.15);
+  --node:rgba(9,15,24,.52); --track:rgba(255,255,255,.07); --ring-track:rgba(255,255,255,.08);
+  --grid:rgba(255,255,255,.035); --dock:rgba(14,22,34,.78); --sheet:rgba(15,24,37,.93);
+  --sk-shine:rgba(255,255,255,.08); --veil:rgba(3,7,12,.62);
+  --shadow-1:0 1px 0 rgba(255,255,255,.07) inset, 0 16px 34px -22px rgba(0,0,0,.85);
+  --shadow-2:0 1px 0 rgba(255,255,255,.09) inset, 0 32px 80px -28px rgba(0,0,0,.92);
+  --glow:0 0 0 1px color-mix(in srgb,var(--accent) 18%, transparent), 0 18px 50px -24px color-mix(in srgb,var(--accent) 45%, transparent);
+
+  --r-sm:10px; --r-md:14px; --r-lg:20px; --r-xl:26px;
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px; --s8:32px; --s10:40px; --s12:48px;
+
+  --font-body:"Vazirmatn","Segoe UI",Tahoma,system-ui,sans-serif;
+  --font-mono:"JetBrains Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+  --ease-out:cubic-bezier(.2,.8,.25,1);
+  --pri-grad:linear-gradient(180deg,color-mix(in srgb,var(--accent) 86%, #fff),var(--accent) 62%,color-mix(in srgb,var(--accent) 88%, #000));
+  color-scheme:dark;
+}
+:root[data-t="light"]{
+  --bg:#EDF2F5; --bg-2:#E4ECF1;
+  --heading:#09151F; --text:#182A38; --muted:#4F6174; --faint:#506478;
+  --accent:#087C70; --accent-ink:#055E57; --on-accent:#FFFFFF;
+  --pri-grad:linear-gradient(180deg,var(--accent),color-mix(in srgb,var(--accent) 86%, #000));
+  --info:#4569D4; --info-ink:#254CB5; --warn:#C77A12; --warn-ink:#874F00; --bad:#D13A52; --bad-ink:#AD2137;
+  --ok-ink:#05645C;
+  --glass:rgba(255,255,255,.62); --glass-2:rgba(255,255,255,.55); --glass-3:rgba(255,255,255,.8);
+  --glass-border:rgba(255,255,255,.85); --glass-border-2:rgba(11,32,46,.14);
+  --surface:rgba(255,255,255,.66); --surface-2:rgba(11,32,46,.045); --input:rgba(255,255,255,.72);
+  --border:rgba(11,32,46,.1); --border-2:rgba(11,32,46,.18);
+  --node:rgba(255,255,255,.62); --track:rgba(11,32,46,.09); --ring-track:rgba(11,32,46,.09);
+  --grid:rgba(11,32,46,.045); --dock:rgba(255,255,255,.78); --sheet:rgba(248,251,253,.96);
+  --sk-shine:rgba(255,255,255,.7); --veil:rgba(12,24,34,.36);
+  --shadow-1:0 1px 0 rgba(255,255,255,.85) inset, 0 16px 34px -24px rgba(16,42,60,.36);
+  --shadow-2:0 1px 0 rgba(255,255,255,.9) inset, 0 32px 80px -30px rgba(16,42,60,.42);
+  color-scheme:light;
+}
+
+/* ============ 2. Base ============ */
+*,*::before,*::after{box-sizing:border-box}
+*{margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{
+  min-height:100vh; background:var(--bg); color:var(--text);
+  font:400 14px/1.7 var(--font-body);
+  -webkit-font-smoothing:antialiased; overflow-x:hidden;
+}
+body::before{
+  content:""; position:fixed; inset:0; z-index:-2; pointer-events:none;
+  background:
+    radial-gradient(920px 560px at 86% -8%, color-mix(in srgb,var(--accent) 18%, transparent), transparent 66%),
+    radial-gradient(820px 560px at 2% 12%, color-mix(in srgb,var(--info) 16%, transparent), transparent 68%),
+    radial-gradient(760px 560px at 52% 112%, color-mix(in srgb,var(--accent) 9%, transparent), transparent 72%),
+    linear-gradient(180deg,var(--bg),var(--bg-2));
+}
+body::after{
+  content:""; position:fixed; inset:0; z-index:-1; pointer-events:none; opacity:.8;
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:58px 58px;
+  -webkit-mask-image:radial-gradient(ellipse 85% 62% at 50% 16%,#000 18%,transparent 78%);
+  mask-image:radial-gradient(ellipse 85% 62% at 50% 16%,#000 18%,transparent 78%);
+}
+[hidden]{display:none!important}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0}
+a{color:var(--accent-ink)}
+::selection{background:color-mix(in srgb,var(--accent) 35%, transparent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.ltr{direction:ltr;unicode-bidi:isolate}
+.muted{color:var(--muted)}
+.icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+h1,h2,h3{color:var(--heading);line-height:1.3}
+h2{font-size:18px;font-weight:800;letter-spacing:-.025em}
+h3{font-size:15px;font-weight:800;letter-spacing:-.015em}
+small{font-size:11.5px;color:var(--muted)}
+
+/* ============ 3. Glass shell ============ */
+.top{
+  position:sticky; top:0; z-index:40;
+  background:color-mix(in srgb,var(--bg) 64%, transparent);
+  -webkit-backdrop-filter:blur(24px) saturate(170%); backdrop-filter:blur(24px) saturate(170%);
+  border-bottom:1px solid var(--border);
+}
+.top-in{max-width:1200px;margin:0 auto;height:66px;padding:0 var(--s5);display:flex;align-items:center;gap:16px}
+.brand{display:inline-flex;align-items:center;gap:10px;text-decoration:none;color:var(--heading);flex:none;border-radius:12px}
+.brand-mark{
+  width:38px;height:38px;border-radius:12px;display:grid;place-items:center;color:var(--on-accent);
+  background:linear-gradient(160deg,color-mix(in srgb,var(--accent) 78%, #fff),var(--accent) 55%,color-mix(in srgb,var(--accent) 72%, #000));
+  box-shadow:0 10px 24px -10px color-mix(in srgb,var(--accent) 75%, transparent), inset 0 1px 0 rgba(255,255,255,.45);
+}
+.brand-mark .icon{width:21px;height:21px;stroke-width:2}
+.brand-txt{display:flex;flex-direction:column;line-height:1.15;direction:ltr}
+.brand-txt b{font:800 18px/1.1 var(--font-mono);letter-spacing:-.04em}
+.brand-txt small{font:700 8.5px var(--font-mono);letter-spacing:.16em;text-transform:uppercase;color:var(--faint);margin-top:3px}
+.tabs{
+  display:flex;gap:2px;padding:4px;border-radius:999px;margin-inline-start:12px;
+  background:var(--glass-2);border:1px solid var(--glass-border);
+  -webkit-backdrop-filter:blur(18px) saturate(150%); backdrop-filter:blur(18px) saturate(150%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.1), 0 12px 30px -22px rgba(0,0,0,.8);
+}
+.tab{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;padding:0 15px;border-radius:999px;
+  color:var(--muted);font-size:12.5px;font-weight:700;border:1px solid transparent;white-space:nowrap;
+  transition:color .18s var(--ease-out),background .18s var(--ease-out),border-color .18s var(--ease-out),transform .12s var(--ease-out);
+}
+.tab:hover{color:var(--text);background:var(--glass-3)}
+.tab:active{transform:scale(.97)}
+.tab.on{
+  color:var(--heading);
+  background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.055));
+  border-color:var(--glass-border-2);
+  box-shadow:0 10px 24px -14px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.2);
+}
+:root[data-t="light"] .tab.on{background:linear-gradient(180deg,#fff,rgba(255,255,255,.72));box-shadow:0 8px 20px -14px rgba(16,42,60,.5), inset 0 1px 0 #fff}
+.tab.on .icon{color:var(--accent-ink)}
+.top-sp{flex:1}
+.top-actions{display:flex;align-items:center;gap:8px}
+.clock{font:600 11.5px var(--font-mono);color:var(--faint);letter-spacing:.03em;padding-inline-end:4px}
+.icon-btn{
+  width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:var(--muted);
+  background:var(--glass-2);border:1px solid var(--glass-border);
+  transition:color .18s,background .18s,border-color .18s,transform .12s;
+}
+.icon-btn:hover{color:var(--heading);background:var(--glass-3);border-color:var(--glass-border-2)}
+.icon-btn:active{transform:scale(.95)}
+.dock{display:none}
+main{max-width:1200px;margin:0 auto;padding:var(--s6) var(--s5) 64px;outline:none}
+
+/* ============ 4. Buttons, cards, chips ============ */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:0 16px;border-radius:12px;
+  border:1px solid var(--border-2);background:var(--glass-2);color:var(--text);font-size:13px;font-weight:700;text-decoration:none;white-space:nowrap;
+  transition:background .18s var(--ease-out),border-color .18s var(--ease-out),transform .12s var(--ease-out),box-shadow .18s var(--ease-out),filter .18s;
+}
+.btn:hover{background:var(--glass-3);border-color:var(--glass-border-2)}
+.btn:active{transform:scale(.975)}
+.btn:disabled{opacity:.55;cursor:not-allowed;transform:none}
+.btn .icon{width:17px;height:17px}
+.btn.pri{
+  background:var(--pri-grad);
+  color:var(--on-accent);border-color:transparent;font-weight:800;
+  box-shadow:0 14px 30px -14px color-mix(in srgb,var(--accent) 70%, transparent), inset 0 1px 0 rgba(255,255,255,.42), inset 0 -1px 0 rgba(0,0,0,.14);
+}
+.btn.pri:hover{filter:brightness(1.06)}
+.btn.ghost{background:transparent;border-color:var(--border)}
+.btn.danger{color:var(--bad-ink);border-color:color-mix(in srgb,var(--bad) 38%, transparent);background:color-mix(in srgb,var(--bad) 8%, transparent)}
+.btn.danger:hover{background:color-mix(in srgb,var(--bad) 14%, transparent)}
+.btn.sm{min-height:36px;padding:0 12px;font-size:12px;border-radius:10px}
+.btn.w{width:100%}
+.card{
+  position:relative;background:var(--glass);border:1px solid var(--glass-border);border-radius:var(--r-lg);padding:var(--s5);
+  -webkit-backdrop-filter:blur(22px) saturate(150%); backdrop-filter:blur(22px) saturate(150%);
+  box-shadow:var(--shadow-1);min-width:0;
+}
+.card::before{
+  content:"";position:absolute;inset:0 0 auto 0;height:1px;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.28) 30%,rgba(255,255,255,.28) 70%,transparent);
+}
+:root[data-t="light"] .card::before{background:linear-gradient(90deg,transparent,rgba(255,255,255,.95) 30%,rgba(255,255,255,.95) 70%,transparent)}
+.stack{display:grid;gap:var(--s4)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.wrap{flex-wrap:wrap}
+.grow{flex:1;min-width:0}
+.gap8{gap:8px}
+.chip{
+  display:inline-flex;align-items:center;justify-content:center;min-height:24px;padding:0 8px;border-radius:8px;
+  background:var(--surface-2);border:1px solid var(--border);color:var(--text);
+  font:600 10.5px var(--font-mono);direction:ltr;unicode-bidi:isolate;white-space:nowrap;
+}
+.chip.port{color:var(--info-ink);border-color:color-mix(in srgb,var(--info) 26%, transparent);background:color-mix(in srgb,var(--info) 9%, transparent)}
+.badge{
+  display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:2px 9px;border-radius:999px;
+  font-size:11px;font-weight:800;white-space:nowrap;border:1px solid transparent;line-height:1.4;
+}
+.badge.ok{color:var(--ok-ink);background:color-mix(in srgb,var(--accent) 12%, transparent);border-color:color-mix(in srgb,var(--accent) 28%, transparent)}
+.badge.warn{color:var(--warn-ink);background:color-mix(in srgb,var(--warn) 12%, transparent);border-color:color-mix(in srgb,var(--warn) 30%, transparent)}
+.badge.bad{color:var(--bad-ink);background:color-mix(in srgb,var(--bad) 12%, transparent);border-color:color-mix(in srgb,var(--bad) 30%, transparent)}
+.badge.mu{color:var(--muted);background:var(--surface-2);border-color:var(--border)}
+.badge.info{color:var(--info-ink);background:color-mix(in srgb,var(--info) 12%, transparent);border-color:color-mix(in srgb,var(--info) 28%, transparent)}
+.dot{width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block;flex:none}
+.dot.pulse{animation:pulse 1.8s ease-out infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,currentColor 55%, transparent)}70%,100%{box-shadow:0 0 0 7px transparent}}
+.section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.section-head .sub{margin-top:2px}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:11px;font-weight:800;letter-spacing:.06em;color:var(--accent-ink)}
+.eyebrow .dot{animation:pulse 1.8s ease-out infinite}
+
+/* ============ 5. Hero ============ */
+.hero{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,.82fr);gap:18px;align-items:stretch;margin-bottom:var(--s4)}
+.hero-copy{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:10px 2px 6px;min-width:0}
+.hero h1{font-size:clamp(27px,4.3vw,46px);line-height:1.28;letter-spacing:-.05em;font-weight:900;margin:12px 0 12px;max-width:15ch;text-wrap:balance}
+.hero .lead{font-size:14.5px;line-height:1.95;color:var(--muted);max-width:58ch}
+.hero-cta{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
+.hero-card{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:center;padding:20px}
+.ring-wrap{position:relative;width:132px;height:132px;flex:none;display:grid;place-items:center}
+.ring{display:block;transform:rotate(0)}
+.ring-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}
+.ring-center b{font:800 30px/1 var(--font-mono);letter-spacing:-.05em;color:var(--heading);direction:ltr}
+.ring-center small{font:600 9.5px var(--font-mono);letter-spacing:.1em;color:var(--faint);margin-top:4px}
+.hero-card h2{font-size:17px;margin-bottom:2px}
+.counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.count{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);font-size:11.5px;color:var(--muted);font-weight:600}
+.count b{font:700 15px var(--font-mono);color:var(--heading)}
+.count.ok b{color:var(--ok-ink)} .count.warn b{color:var(--warn-ink)} .count.bad b{color:var(--bad-ink)}
+
+/* ============ 6. Dashboard layout ============ */
+.dash{display:grid;grid-template-columns:minmax(0,1fr) 304px;gap:16px;align-items:start}
+.side{display:grid;gap:16px;min-width:0}
+.filters{display:flex;gap:6px;flex-wrap:wrap}
+.filter{
+  display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:999px;
+  border:1px solid var(--border);background:var(--surface-2);color:var(--muted);font-size:12px;font-weight:700;
+  transition:background .18s,border-color .18s,color .18s,transform .12s;
+}
+.filter:hover{color:var(--text);border-color:var(--border-2)}
+.filter:active{transform:scale(.97)}
+.filter b{font:700 10.5px var(--font-mono);padding:1px 6px;border-radius:999px;background:var(--glass-2);color:inherit}
+.filter.on{color:var(--heading);border-color:color-mix(in srgb,var(--accent) 48%, transparent);background:color-mix(in srgb,var(--accent) 13%, transparent)}
+.filter.on b{color:var(--accent-ink)}
+.legend{display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);margin-top:2px}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.legend i{display:inline-block;width:28px;height:4px;border-radius:99px;flex:none}
+.legend .l-up{background:linear-gradient(90deg,var(--accent),color-mix(in srgb,var(--accent) 25%, transparent));box-shadow:0 0 10px -1px var(--accent)}
+.legend .l-warn{background:repeating-linear-gradient(90deg,var(--warn) 0 5px,transparent 5px 9px)}
+.legend .l-down{height:6px;background:repeating-linear-gradient(135deg,var(--bad) 0 2px,transparent 2px 7px)}
+
+/* ---- Route rail ---- */
+.rail-board{display:grid;gap:12px}
+.route{
+  position:relative;padding:14px 16px 12px;border-radius:var(--r-lg);min-width:0;overflow:hidden;
+  background:linear-gradient(135deg,rgba(255,255,255,.06),rgba(255,255,255,.015) 45%),var(--glass);
+  border:1px solid var(--glass-border);
+  -webkit-backdrop-filter:blur(20px) saturate(150%); backdrop-filter:blur(20px) saturate(150%);
+  box-shadow:var(--shadow-1);
+  transition:border-color .2s var(--ease-out),box-shadow .2s var(--ease-out),transform .2s var(--ease-out);
+  animation:routeIn .42s var(--ease-out) both; animation-delay:calc(var(--i,0) * 34ms);
+}
+@keyframes routeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.route::before{content:"";position:absolute;inset:0 0 auto 0;height:1px;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.25),transparent)}
+:root[data-t="light"] .route::before{background:linear-gradient(90deg,transparent,rgba(255,255,255,.95),transparent)}
+.route:hover{border-color:var(--glass-border-2);box-shadow:var(--shadow-2)}
+.route.s-down{border-color:color-mix(in srgb,var(--bad) 32%, var(--glass-border))}
+.route.s-warn{border-color:color-mix(in srgb,var(--warn) 30%, var(--glass-border))}
+.route.s-down::after,.route.s-warn::after{content:"";position:absolute;inset-block:14px;inset-inline-start:0;width:3px;border-radius:0 4px 4px 0;background:var(--bad)}
+[dir="ltr"] .route.s-down::after,[dir="ltr"] .route.s-warn::after{border-radius:4px 0 0 4px}
+.route.s-warn::after{background:var(--warn)}
+.route-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.route-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.route-title .flag{font-size:19px;line-height:1}
+.route-title h3{font-size:15.5px}
+.route-id{font:700 10px var(--font-mono);letter-spacing:.07em;color:var(--faint);padding:2px 6px;border-radius:6px;background:var(--surface-2);border:1px solid var(--border);direction:ltr}
+.route-total{font:600 11px var(--font-mono);color:var(--muted);white-space:nowrap;direction:ltr}
+.rail{
+  display:grid;align-items:stretch;min-width:0;
+  grid-template-columns:minmax(88px,.68fr) minmax(50px,.5fr) minmax(142px,1.12fr) minmax(50px,.5fr) minmax(162px,1.3fr);
+}
+.node{
+  display:flex;flex-direction:column;justify-content:center;gap:3px;min-width:0;padding:9px 11px;border-radius:12px;
+  background:var(--node);border:1px solid var(--border);
+  transition:border-color .18s,background .18s;
+}
+.node.hub{
+  background:linear-gradient(160deg,color-mix(in srgb,var(--accent) 20%, transparent),rgba(255,255,255,.02));
+  border-color:color-mix(in srgb,var(--accent) 36%, transparent);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12), 0 10px 24px -18px color-mix(in srgb,var(--accent) 60%, transparent);
+}
+.node.relay{background:color-mix(in srgb,var(--info) 8%, var(--node));border-color:color-mix(in srgb,var(--info) 24%, var(--border))}
+.node.exit{background:var(--node)}
+.node.bad{border-color:color-mix(in srgb,var(--bad) 42%, transparent);background:color-mix(in srgb,var(--bad) 8%, var(--node))}
+.node .n-top{display:flex;align-items:center;gap:6px;min-width:0;font-size:12.5px;font-weight:800;color:var(--heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node .n-top .flag{font-size:14px;line-height:1}
+.node .n-top .n-role{font-size:9.5px;font-weight:700;color:var(--muted);letter-spacing:.02em;flex:none}
+.node .n-sub{font:500 10px var(--font-mono);color:var(--muted);direction:ltr;unicode-bidi:isolate;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node .n-meta{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:1px}
+.node .n-meta .chip{min-height:19px;padding:0 5px;font-size:9.5px;border-radius:6px}
+.node .n-state{font:700 9.5px var(--font-mono);color:var(--accent-ink);direction:ltr}
+.node.bad .n-state{color:var(--bad-ink)}
+.seg{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:0;padding:0 7px}
+.seg .track{
+  position:relative;display:block;width:100%;height:4px;border-radius:99px;overflow:hidden;
+  background-color:var(--track);
+  background-image:repeating-linear-gradient(90deg,color-mix(in srgb,var(--muted) 40%, transparent) 0 5px,transparent 5px 11px);
+  background-size:11px 100%;
+}
+.seg .seg-ms{font:700 10.5px var(--font-mono);color:var(--muted);white-space:nowrap;direction:ltr;unicode-bidi:isolate;line-height:1}
+.seg.s-up .track{
+  background-color:transparent;
+  background-image:linear-gradient(90deg,transparent 0%,var(--accent) 50%,transparent 100%),repeating-linear-gradient(90deg,color-mix(in srgb,var(--accent) 36%, transparent) 0 6px,transparent 6px 12px);
+  background-size:46% 100%,12px 100%;background-repeat:no-repeat,repeat;
+  box-shadow:0 0 14px -2px color-mix(in srgb,var(--accent) 60%, transparent);
+  animation:packet 1.8s linear infinite;
+}
+.seg.s-up .seg-ms{color:var(--accent-ink)}
+.seg.s-warn .track{
+  background-color:transparent;
+  background-image:linear-gradient(90deg,transparent 0%,var(--warn) 50%,transparent 100%),repeating-linear-gradient(90deg,color-mix(in srgb,var(--warn) 42%, transparent) 0 5px,transparent 5px 10px);
+  background-size:46% 100%,10px 100%;background-repeat:no-repeat,repeat;
+  box-shadow:0 0 14px -2px color-mix(in srgb,var(--warn) 55%, transparent);
+  animation:packet 2.8s linear infinite;
+}
+.seg.s-warn .seg-ms{color:var(--warn-ink)}
+.seg.s-down .track{
+  height:6px;background-color:color-mix(in srgb,var(--bad) 10%, transparent);
+  background-image:repeating-linear-gradient(135deg,var(--bad) 0 3px,transparent 3px 8px);background-size:auto;
+}
+.seg.s-down .seg-ms{color:var(--bad-ink)}
+.seg.s-off .track{background-image:repeating-linear-gradient(90deg,color-mix(in srgb,var(--muted) 55%, transparent) 0 3px,transparent 3px 9px)}
+@keyframes packet{from{background-position:-70% 0,0 0}to{background-position:170% 0,24px 0}}
+@keyframes packetRtl{from{background-position:170% 0,0 0}to{background-position:-70% 0,-24px 0}}
+[dir="rtl"] .seg.s-up .track,[dir="rtl"] .seg.s-warn .track{animation-name:packetRtl}
+.route-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px}
+.reason{
+  display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:8px;font-size:11.5px;font-weight:700;line-height:1.55;
+  color:var(--bad-ink);background:color-mix(in srgb,var(--bad) 10%, transparent);border:1px solid color-mix(in srgb,var(--bad) 24%, transparent);
+}
+.reason.warn{color:var(--warn-ink);background:color-mix(in srgb,var(--warn) 10%, transparent);border-color:color-mix(in srgb,var(--warn) 26%, transparent)}
+.reason.mu{color:var(--muted);background:var(--surface-2);border-color:var(--border)}
+.reason .icon{width:14px;height:14px}
+.traffic{display:inline-flex;align-items:center;gap:8px;font:600 10.5px var(--font-mono);color:var(--muted);direction:ltr;white-space:nowrap}
+.traffic .bar{width:74px;flex:none}
+
+/* ---- Side cards ---- */
+.side .card{padding:16px}
+.side h2{font-size:15px}
+.peer{display:grid;gap:6px;padding:11px 0;border-top:1px solid var(--border)}
+.peer:first-of-type{border-top:0;padding-top:4px}
+.peer:last-of-type{padding-bottom:0}
+.peer-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.peer-name{display:flex;align-items:center;gap:7px;min-width:0;font-size:13px;font-weight:800;color:var(--heading)}
+.peer-name .flag{font-size:15px;line-height:1}
+.peer-name .mono{font-size:10.5px;color:var(--muted);font-weight:600}
+.peer-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10.5px;color:var(--muted)}
+.peer-meta .mono{direction:ltr}
+.side-note{font-size:11.5px;color:var(--muted);line-height:1.8;margin-top:10px}
+
+/* ---- Bars ---- */
+.bar{display:block;height:6px;border-radius:99px;background:var(--track);overflow:hidden;min-width:40px}
+.bar>i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 55%, #000),var(--accent));transition:width .55s var(--ease-out)}
+.bar.blue>i{background:linear-gradient(90deg,#3f5cc2,var(--info))}
+.bar.warn>i{background:linear-gradient(90deg,#b06a0e,var(--warn))}
+.bar.bad>i{background:linear-gradient(90deg,#b82a42,var(--bad))}
+
+/* ---- KPI band ---- */
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:16px}
+.kpi{position:relative;display:flex;flex-direction:column;justify-content:space-between;gap:8px;min-height:132px;padding:15px 16px;border-radius:18px;background:var(--glass);border:1px solid var(--glass-border);-webkit-backdrop-filter:blur(20px) saturate(150%);backdrop-filter:blur(20px) saturate(150%);box-shadow:var(--shadow-1);overflow:hidden;min-width:0}
+.kpi::before{content:"";position:absolute;inset:0 0 auto 0;height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.26),transparent)}
+:root[data-t="light"] .kpi::before{background:linear-gradient(90deg,transparent,rgba(255,255,255,.95),transparent)}
+.kpi.accent{border-color:color-mix(in srgb,var(--accent) 28%, var(--glass-border));background:linear-gradient(160deg,color-mix(in srgb,var(--accent) 13%, transparent),var(--glass) 58%)}
+.k-label{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.02em}
+.k-label .icon{width:15px;height:15px;color:var(--accent-ink)}
+.k-val{display:flex;align-items:baseline;gap:5px;font:800 26px/1.1 var(--font-mono);letter-spacing:-.045em;color:var(--heading);direction:ltr;unicode-bidi:isolate;white-space:nowrap}
+.k-val small{font:600 10.5px var(--font-mono);color:var(--muted);letter-spacing:0}
+.k-val .live-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 0 var(--accent);animation:pulse 1.8s ease-out infinite;align-self:center;margin-inline-end:2px}
+.k-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10.5px;color:var(--muted)}
+.spark{display:block;width:100%;height:32px;overflow:visible}
+.spark polyline{fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.spark.blue polyline{stroke:var(--info)}
+.spark polygon{fill:color-mix(in srgb,var(--accent) 14%, transparent);stroke:none}
+.spark.blue polygon{fill:color-mix(in srgb,var(--info) 14%, transparent)}
+.host-meters{display:grid;gap:7px;margin-top:2px}
+.meter{display:grid;grid-template-columns:auto 1fr 32px;align-items:center;gap:8px;font-size:10.5px;color:var(--muted)}
+.meter b{font:700 10.5px var(--font-mono);color:var(--text);text-align:end;direction:ltr}
+
+/* ============ 7. Lists, grids, forms ============ */
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));align-items:start}
+.step{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--border);min-width:0}
+.step:first-child{border-top:0;padding-top:2px}
+.step:last-child{padding-bottom:0}
+.step .grow{min-width:0}
+.step b{color:var(--heading);font-size:13px}
+.step .sub{font-size:11.5px;color:var(--muted)}
+.num{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--surface-2);border:1px solid var(--border);font:700 11.5px var(--font-mono);color:var(--accent-ink)}
+.tunnel-card h3{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.card .section-gap{margin-top:var(--s6)}
+.divider{height:1px;background:var(--border);margin:14px 0}
+.field{display:grid;gap:6px;margin-top:12px}
+.field>label{font-size:12.5px;font-weight:600;color:var(--text)}
+.field .hint{font-size:11px;color:var(--muted);line-height:1.7}
+.field .err{font-size:11.5px;color:var(--bad-ink);font-weight:600}
+.field .err:empty{display:none}
+input,select,textarea{
+  width:100%;min-height:44px;padding:9px 12px;border-radius:12px;border:1px solid var(--border-2);
+  background:var(--input);color:var(--text);font:inherit;font-size:13px;outline:none;
+  transition:border-color .18s,box-shadow .18s,background .18s;
+}
+input::placeholder,textarea::placeholder{color:var(--faint);opacity:.8}
+input:hover,select:hover,textarea:hover{border-color:var(--glass-border-2)}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%, transparent)}
+input.invalid,select.invalid,textarea.invalid{border-color:var(--bad);box-shadow:0 0 0 3px color-mix(in srgb,var(--bad) 16%, transparent)}
+input.ltr,textarea.ltr{direction:ltr;unicode-bidi:plaintext;font-family:var(--font-mono);font-size:12px}
+textarea{min-height:96px;resize:vertical;line-height:1.7}
+select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(0% + 14px) 50%,calc(0% + 19px) 50%;background-size:5px 5px,5px 5px;background-repeat:no-repeat;padding-inline-start:30px}
+pre{
+  direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-all;background:var(--input);border:1px solid var(--border);
+  padding:12px;border-radius:12px;font:500 11px/1.75 var(--font-mono);color:var(--text);max-height:220px;overflow:auto;margin-top:10px;
+}
+pre:empty{display:none}
+.code-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.empty{display:grid;justify-items:center;gap:8px;text-align:center;padding:34px 18px;border:1px dashed var(--border-2);border-radius:16px;background:var(--surface-2)}
+.empty .e-ico{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;color:var(--accent-ink);background:color-mix(in srgb,var(--accent) 12%, transparent);border:1px solid color-mix(in srgb,var(--accent) 24%, transparent)}
+.empty .e-ico .icon{width:22px;height:22px}
+.empty b{color:var(--heading);font-size:14.5px}
+.empty p{max-width:42ch;font-size:12px;color:var(--muted);line-height:1.8}
+.empty .btn{margin-top:4px}
+.switch{display:inline-flex;align-items:center;width:48px;height:28px;padding:3px;border-radius:999px;background:var(--track);border:1px solid var(--border-2);flex:none;transition:background .2s,border-color .2s}
+.switch i{display:block;width:20px;height:20px;border-radius:50%;background:var(--heading);box-shadow:0 2px 6px rgba(0,0,0,.35);transition:transform .2s var(--ease-out)}
+.switch.on{background:var(--accent);border-color:transparent}
+.switch.on i{background:#fff}
+.setting-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid var(--border)}
+.setting-row:first-of-type{border-top:0;padding-top:0}
+.setting-row:last-of-type{padding-bottom:0}
+.setting-row b{display:block;font-size:13px;color:var(--heading)}
+.setting-row small{display:block;font-size:11px;margin-top:1px}
+.setting-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+/* ============ 8. Sheet, toast, login, skeleton ============ */
+#veil{position:fixed;inset:0;z-index:80;display:flex;align-items:flex-end;justify-content:center;padding:0;background:var(--veil);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#sheet{
+  width:100%;max-width:540px;max-height:91vh;overflow:auto;padding:20px;
+  background:var(--sheet);border:1px solid var(--glass-border-2);border-bottom:0;border-radius:26px 26px 0 0;
+  -webkit-backdrop-filter:blur(30px) saturate(160%); backdrop-filter:blur(30px) saturate(160%);
+  box-shadow:var(--shadow-2);animation:rise .24s var(--ease-out);
+  overscroll-behavior:contain;
+}
+#sheet::before{content:"";display:block;width:42px;height:4px;border-radius:99px;background:var(--border-2);margin:0 auto 14px}
+@media(min-width:640px){#veil{align-items:center;padding:20px}#sheet{border-radius:26px;border-bottom:1px solid var(--glass-border-2)}#sheet::before{display:none}}
+@keyframes rise{from{opacity:0;transform:translateY(16px) scale(.985)}to{opacity:1;transform:none}}
+.sheet-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.sheet-head h2{font-size:18px;line-height:1.5}
+.sheet-head p{font-size:12px;color:var(--muted);line-height:1.85;margin-top:4px}
+.sheet-x{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;flex:none;color:var(--muted);background:var(--surface-2);border:1px solid var(--border)}
+.sheet-x:hover{color:var(--heading);border-color:var(--border-2)}
+.sheet-actions{display:flex;gap:8px;margin-top:18px}
+.sheet-actions .btn{flex:1;min-width:0}
+#toast{
+  position:fixed;z-index:100;top:calc(env(safe-area-inset-top,0px) + 76px);left:50%;transform:translateX(-50%);
+  width:max-content;max-width:min(440px,calc(100vw - 28px));padding:10px 16px;border-radius:14px;
+  background:var(--heading);color:var(--bg);font-size:12.5px;font-weight:700;line-height:1.7;text-align:center;
+  box-shadow:0 22px 50px -18px rgba(0,0,0,.6);white-space:pre-line;
+}
+#toast:empty{display:none}
+#toast.err{background:var(--bad);color:#fff}
+.login{min-height:calc(100vh - 180px);display:grid;place-items:center;padding:18px 0}
+.login-card{width:100%;max-width:400px;padding:26px}
+.login-brand{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;margin-bottom:14px}
+.login-brand .brand-mark{width:52px;height:52px;border-radius:16px}
+.login-brand .brand-mark .icon{width:28px;height:28px}
+.login-brand h1{font:800 24px/1.2 var(--font-mono);letter-spacing:-.04em;direction:ltr}
+.login-brand p{font-size:12px;color:var(--muted)}
+.login-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:14px;flex-wrap:wrap}
+.sk{position:relative;overflow:hidden;background:var(--surface-2);border-radius:10px}
+.sk::after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,var(--sk-shine),transparent);animation:shimmer 1.35s infinite}
+@keyframes shimmer{to{transform:translateX(100%)}}
+.sk-line{height:12px;margin-top:10px;border-radius:6px}
+.sk-route{padding:16px;border-radius:var(--r-lg);background:var(--glass);border:1px solid var(--glass-border);display:grid;grid-template-columns:repeat(5,1fr);gap:10px;align-items:center}
+.sk-node{height:58px;border-radius:12px}
+.sk-seg{height:6px;border-radius:99px}
+
+/* ============ 9. Responsive ============ */
+@media(max-width:1040px){
+  .dash{grid-template-columns:1fr}
+  .side{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hero{grid-template-columns:1fr}
+  .hero-card{max-width:none}
+  .hero h1{max-width:19ch}
+}
+@media(max-width:860px){
+  .tabs{display:none}
+  .top-in{height:58px;padding:0 14px;gap:10px}
+  .clock{display:none}
+  .brand-mark{width:34px;height:34px;border-radius:11px}
+  .brand-txt b{font-size:16px}
+  .brand-txt small{display:none}
+  .icon-btn{width:42px;height:42px}
+  main{padding:18px 14px 112px}
+  .dock{
+    display:block;position:fixed;z-index:45;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom,0px));
+    padding:6px;border-radius:24px;background:var(--dock);border:1px solid var(--glass-border-2);
+    -webkit-backdrop-filter:blur(26px) saturate(170%); backdrop-filter:blur(26px) saturate(170%);
+    box-shadow:var(--shadow-2);
+  }
+  .dock-in{display:flex;gap:4px}
+  .dock .tab{flex:1;flex-direction:column;gap:2px;min-height:52px;padding:6px 2px;font-size:10px;border-radius:18px}
+  .dock .tab .icon{width:20px;height:20px}
+  .side{grid-template-columns:1fr}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hero-card{grid-template-columns:auto minmax(0,1fr);padding:16px;gap:14px}
+  .ring-wrap,.ring{width:108px;height:108px}
+  .ring-center b{font-size:25px}
+  .hero h1{letter-spacing:-.04em}
+  .hero-cta .btn{flex:1;min-width:130px}
+  .sec-actions{width:100%}
+  .route{padding:13px 13px 11px}
+  .rail{grid-template-columns:1fr;gap:0}
+  .node{flex-direction:row;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:4px 8px;padding:8px 10px;min-height:44px}
+  .node .n-top{flex:none;max-width:100%}
+  .node .n-sub{flex:0 1 auto}
+  .node .n-meta{margin-top:0;margin-inline-start:auto}
+  .seg{flex-direction:row;justify-content:flex-start;align-items:center;gap:8px;min-height:36px;padding:0;min-width:0}
+  .seg .track{width:4px;height:28px;flex:none;margin-inline-start:20px;border-radius:99px}
+  .seg .seg-ms{font-size:10px}
+  .seg.s-up .track{
+    background-image:linear-gradient(180deg,transparent 0%,var(--accent) 50%,transparent 100%),repeating-linear-gradient(180deg,color-mix(in srgb,var(--accent) 40%, transparent) 0 5px,transparent 5px 10px);
+    background-size:100% 52%,100% 10px;background-repeat:no-repeat,repeat;
+    animation-name:packetV!important;
+  }
+  .seg.s-warn .track{
+    background-image:linear-gradient(180deg,transparent 0%,var(--warn) 50%,transparent 100%),repeating-linear-gradient(180deg,color-mix(in srgb,var(--warn) 46%, transparent) 0 5px,transparent 5px 10px);
+    background-size:100% 52%,100% 10px;background-repeat:no-repeat,repeat;
+    animation-name:packetV!important;
+  }
+  .seg.s-down .track{width:6px;background-image:repeating-linear-gradient(135deg,var(--bad) 0 3px,transparent 3px 8px)}
+  .route-foot{align-items:flex-start}
+  .traffic{margin-inline-start:auto}
+  .sk-route{grid-template-columns:1fr}
+  .sk-node{height:40px}
+  .sk-seg{height:4px;width:40%;height:28px;margin-inline-start:20px}
+}
+@keyframes packetV{from{background-position:0 -75%,0 0}to{background-position:0 175%,0 20px}}
+@media(max-width:520px){
+  .hero-card{grid-template-columns:1fr;justify-items:center;text-align:center}
+  .hero-card .counts{width:100%}
+  .hero-cta{width:100%}
+  .kpi{padding:13px 13px;min-height:124px}
+  .k-val{font-size:23px}
+  .card{padding:16px;border-radius:18px}
+  .step{flex-wrap:wrap}
+  .step select{width:100%!important}
+  .grid{grid-template-columns:1fr}
+  .filter{min-height:40px}
+  .btn{min-height:44px}
+  .btn.sm{min-height:40px}
+}
+@media(max-width:380px){
+  .kpis{grid-template-columns:1fr}
+  .kpi{min-height:110px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  .seg.s-up .track,.seg.s-warn .track{background-position:50% 0,0 0!important}
+  .seg.s-up .track,.seg.s-warn .track{background-size:100% 100%,12px 100%!important}
+}
+.calm .route,.calm .card,.calm .kpi,.calm .hero>*{animation:none!important}
+</style>
+</head>
+<body>
+<header class="top"><div class="top-in" id="topIn"></div></header>
+<main id="app" tabindex="-1" aria-live="off"></main>
+<div class="dock" id="dock" aria-label="ناوبری اصلی"></div>
+<div id="veil" hidden><div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"></div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+/* ============ 10. Copy (fa / en) ============ */
+const STR = {
+  map:["مسیرها","Routes"], servers:["سرورها","Servers"], relays:["واسطه‌ها","Relays"], settings:["تنظیمات","Settings"],
+  brandSub:["کنسول تونل","TUNNEL CONSOLE"],
+  on:["وصل","Up"], off:["قطع","Down"], up:["سالم","Healthy"], warn:["هشدار","Warning"], down:["قطع","Down"], offState:["غیرفعال","Inactive"],
+  save:["ذخیره","Save"], cancel:["انصراف","Cancel"], edit:["ویرایش","Edit"], del:["حذف","Delete"], close:["بستن","Close"],
+  copy:["کپی","Copy"], copied:["کپی شد","Copied"], yes:["بله","Yes"], no:["خیر","No"], start:["شروع تست","Start test"],
+  testing:["در حال تست","Testing"], fastest:["سریع‌ترین","Fastest"], failtest:["وصل نشد","Failed"], wait:["در حال انجام…","Working…"],
+  ok:["انجام شد","Done"], result:["نتیجه","Result"], add:["ایجاد تانل","Create tunnel"], noPorts:["بدون پورت","No ports"],
+  none:["—","—"], retry:["تلاش دوباره","Retry"], showAll:["نمایش همه","Show all"],
+
+  eyebrow:["وضعیت زندهٔ تونل","LIVE TUNNEL STATUS"],
+  headline:["مسیرهای تونل، تکه‌تکه جلوی چشمت","Every tunnel route, hop by hop"],
+  lead:["هر خط یک مسیر است: ایران، واسطه، مقصد. قطعه‌ای که نارنجی یا قرمز شد، همان‌جا مشکل را نشان می‌دهد.","Each line is one route: Iran, relay, exit. The moment a segment turns amber or red, you see exactly where it broke."],
+  ctaSpeed:["شروع تست سرعت","Start speed test"], ctaRelays:["مدیریت واسطه‌ها","Manage relays"],
+  livePing:["پینگ زنده","Live ping"], livePingSub:["میانگین واسطه‌های سالم","Healthy relay average"],
+  received:["دریافت","Received"], sent:["ارسال","Sent"], host:["میزبان ایران","Iran host"], hostSub:["مصرف منابع لحظه‌ای","Live resource use"],
+  routesTitle:["ریل مسیرها","Route rails"], routesSub:["ایران ← واسطه ← خروجی؛ تأخیر هر قطعه روی همان قطعه نوشته شده","Iran ← relay ← exit; each hop shows its own latency"],
+  filterAll:["همه","All"], filterUp:["سالم","Healthy"], filterWarn:["هشدار","Warning"], filterDown:["قطع","Down"],
+  legendUp:["سالم","Healthy"], legendWarn:["هشدار / افت بسته","Warning / loss"], legendDown:["قطع","Down"], legendOff:["غیرفعال","Inactive"],
+  connection:["اتصال کل","Overall"], connAllOk:["همه‌چیز وصل است","Everything is connected"], connSome:["بعضی مسیرها مشکل دارند","Some routes need attention"], connNone:["هنوز مسیری نیست","No route yet"],
+  connSub:["از {up} مسیر، {up} مسیر سالم است","{up} of {total} routes are healthy"],
+  heroCountOk:["سالم","Healthy"], heroCountWarn:["هشدار","Warning"], heroCountBad:["قطع","Down"], heroCountOff:["غیرفعال","Inactive"],
+  relaysTitle:["واسطه‌های فعال","Relay fleet"], relaysSub:["هر واسطه چند مسیر را حمل می‌کند","How many routes each relay carries"],
+  relayRoutes:["{n} مسیر","{n} routes"], relayNoRoutes:["بدون مسیر","Idle"], railNote:["عدد روی هر خط، تأخیر همان قطعه است. خط‌چین قرمز یعنی شکست همان‌جا رخ داده؛ لازم نیست جای دیگری را بگردی.","The number on each line is that hop's latency. A red hatch means the break is right there; no need to look elsewhere."],
+  noRoutesTitle:["هنوز مسیری ساخته نشده","No route yet"], noRoutesBody:["اول یک تانل بساز تا ریل ایران ← واسطه ← خروجی همین‌جا ظاهر شود.","Create a tunnel first and its Iran ← relay ← exit rail will appear here."],
+  emptyFilterTitle:["مسیری با این وضعیت نیست","Nothing matches this filter"], emptyFilterBody:["فیلتر را عوض کن یا همهٔ مسیرها را ببین.","Change the filter or show every route."],
+  ms:["ms","ms"], load:["بار","Load"], ports:["پورت‌ها","Ports"], via:["از طریق","Via"], total:["مجموع","Total"],
+  roleHub:["x-ui","x-ui"], roleRelay:["واسطه","Relay"], roleExit:["خروجی","Exit"], iran:["ایران","Iran"],
+  rNoRelay:["واسطه انتخاب نشده؛ این مسیر غیرفعال است.","No relay selected; this route is inactive."],
+  rRelayOff:["واسطهٔ «{name}» در دسترس نیست؛ مسیر پشت همین قطعه گیر کرده.","Relay “{name}” is unreachable; the route is stuck at this hop."],
+  rPingFail:["واسطه به ping جواب نداد؛ اتصال از ایران قطع است.","Relay did not answer ping; the link from Iran is down."],
+  rWarn:["افت بسته در قطعهٔ دوم","Packet loss on the second hop"], rDown:["قطعهٔ دوم پاسخ نمی‌دهد.","The second hop is not responding."],
+
+  serversTitle:["سرورها","Servers"], serversSub:["سرورهای خارج، پورت‌هایشان و واسطه‌ای که هر لوکیشن از آن رد می‌شود.","Foreign servers, their ports, and the relay each location goes through."],
+  noPorts:["بدون پورت","No ports"], viaDirect:["واسطه انتخاب نشده (غیرفعال)","No relay selected (inactive)"],
+  editPorts:["پورت‌ها","Ports"], rebuild:["ساخت دوباره تانل","Rebuild tunnel"], delServer:["حذف سرور","Delete server"],
+  delServerQ:["این سرور حذف شود؟","Delete this server?"], delServerBody:["پورت‌ها و تانل «{name}» حذف می‌شوند و مسیرهایی که از آن به‌عنوان واسطه استفاده می‌کردند غیرفعال می‌شوند.","Ports and the “{name}” tunnel are removed, and routes that used it as a relay become inactive."],
+  rebuildTitle:["ساخت دوباره تانل","Rebuild tunnel"], rebuildBody:["با اطلاعات SSH تانل روی هر دو طرف دوباره ساخته می‌شود. رمز SSH ذخیره نمی‌شود.","The tunnel is rebuilt on both sides using SSH. The SSH password is never stored."],
+  rebuildDone:["تانل «{name}» دوباره ساخته شد","Tunnel “{name}” rebuilt"], sshUser:["یوزر SSH","SSH user"], sshPass:["رمز SSH (ذخیره نمی‌شود)","SSH password (not stored)"], sshPort:["پورت SSH","SSH port"],
+  addTitle:["ایجاد تانل","Create tunnel"], addBody:["تانل روی هر دو طرف ساخته می‌شود و پورت‌ها بعد از انتخاب واسطه فعال می‌شوند. اگر رمز SSH را خالی بگذاری، دستور نصب دستی می‌گیری.","The tunnel is built on both sides and ports activate once a relay is picked. Leave the SSH password empty to get a manual command."],
+  addBtn:["ایجاد تانل","Create tunnel"], name:["نام سرور (انگلیسی)","Server name (English)"], namePh:["مثلاً stockholm","e.g. stockholm"],
+  ip:["IP سرور خارج","Foreign server IP"], ipPh:["185.14.29.70","185.14.29.70"], sshPh:["رمز SSH","SSH password"], portsLabel:["پورت‌ها، با کاما","Ports, comma separated"], portsPh:["443,8443","443,8443"],
+  nameBad:["نام فقط حروف کوچک انگلیسی، عدد و خط تیره؛ حداکثر ۱۲ حرف.","Use 1–12 lowercase letters, digits or hyphens."],
+  ipBad:["یک IPv4 معتبر وارد کن، مثل 185.14.29.70","Enter a valid IPv4 address, e.g. 185.14.29.70"],
+  portsBad:["پورت‌ها را با کاما بنویس؛ هر کدام بین ۱ تا ۶۵۵۳۵.","Comma-separated ports, each between 1 and 65535."],
+  building:["در حال ساخت تانل، تا یک دقیقه…","Building the tunnel, up to a minute…"], created:["تانل «{name}» ساخته شد","Tunnel “{name}” created"],
+  manualTitle:["دستور نصب دستی","Manual setup command"], manualBody:["چون رمز SSH را خالی گذاشتی، این دستورها را روی سرور خارج اجرا کن و بعد از تعریف واسطه، پورت‌ها را فعال کن.","Because the SSH password was left empty, run these commands on the foreign server, then pick a relay to activate the ports."],
+  needName:["اول نام و IP سرور را کامل کن.","Fill in the server name and IP first."], portsSaved:["پورت‌های «{name}» ذخیره شد","Ports for “{name}” saved"],
+  savePorts:["ذخیرهٔ پورت‌ها","Save ports"], serverGone:["سرور «{name}» حذف شد","Server “{name}” deleted"],
+  noServersTitle:["هنوز سروری نداری","No servers yet"], noServersBody:["با «ایجاد تانل» اولین سرور خارج و پورت‌هایش را اضافه کن.","Use “Create tunnel” to add your first foreign server and its ports."],
+
+  relaysTitlePage:["واسطه‌ها","Relays"], relaysSubPage:["هر واسطه کانفیگ VLESS یک سرور خارج است. هر تانل از یکی از واسطه‌ها می‌رود.","Each relay is the VLESS config of a foreign server. Every tunnel goes through one of them."],
+  sOne:["۱. واسطه‌ها","1. Relays"], sTwo:["۲. هر تانل از کدام واسطه برود","2. Which relay each tunnel uses"],
+  addRelay:["تعریف واسطه","Set up a relay"], editRelay:["ویرایش واسطه","Edit relay"], which:["این کانفیگ مال کدام سرور است","Which server is this config for"],
+  cfg:["لینک VLESS یا JSON","VLESS link or JSON"], cfgPh:["vless://…","vless://…"], existing:["کانفیگ‌های موجود x-ui","Configs already in x-ui"],
+  keep:["کانفیگ فعلی بماند","Keep the current config"], newone:["— کانفیگ جدید —","— new config —"], members:["مسیرهای این واسطه","Routes on this relay"],
+  noMembers:["هنوز مسیری از این واسطه رد نمی‌شود.","No route uses this relay yet."],
+  delRelayQ:["این واسطه حذف شود؟","Delete this relay?"], delRelayBody:["تانل‌های «{name}» تا انتخاب واسطهٔ دیگر غیرفعال می‌شوند.","Tunnels using “{name}” stay inactive until you pick another relay."],
+  needServer:["اول یک تانل ایجاد کن.","Create a tunnel first."], relaySaved:["واسطهٔ «{name}» ذخیره شد","Relay “{name}” saved"], relayBad:["لینک VLESS یا JSON معتبر وارد کن.","Enter a valid VLESS link or JSON."],
+  relayName:["نام واسطه","Relay"], linkBad:["لینک باید با vless:// شروع شود یا JSON باشد.","The link must start with vless:// or be JSON."],
+  routingTitle:["مسیردهی تانل‌ها","Tunnel routing"], routingSub:["واسطهٔ هر تانل را عوض کن؛ ریل‌ها بلافاصله به‌روز می‌شوند.","Change a tunnel's relay and the rails update instantly."],
+  pickRelay:["انتخاب واسطه (غیرفعال)","Pick a relay (off)"], routeSaved:["مسیر «{name}» به «{via}» تغییر کرد","Route “{name}” now goes via “{via}”"],
+  noRelays:["هنوز واسطه‌ای تعریف نشده","No relay yet"], noRelaysBody:["واسطه کانفیگ VLESS یک سرور خارج است. تا تعریف نشود، تانل‌ها غیرفعال‌اند.","A relay is a foreign server's VLESS config. Tunnels stay inactive until one exists."],
+  speedTitle:["تست سرعت واسطه‌ها","Relay speed test"], speedSub:["سرعت هر کانفیگ از ایران تا اینترنت. هر کدام تا ۳۰ مگابایت مصرف می‌کند.","Speed of each config from Iran to the internet. Up to 30 MB per relay."],
+  speedRunning:["در حال تست","Testing"], speedNow:["دارد تست می‌شود","testing"], speedDone:["تست سرعت تمام شد","Speed test finished"],
+  speedEmpty:["هنوز تستی نگرفته‌ای","No test yet"], speedEmptyBody:["برای دیدن سرعت واقعی هر واسطه، تست را شروع کن.","Start the test to measure each relay."],
+
+  settingsTitle:["تنظیمات","Settings"], settingsSub:["x-ui، ایران دوم، DNS، رمز پنل و ظاهر","x-ui, second Iran, DNS, panel password and appearance"],
+  xuiTitle:["ورود به پنل x-ui","x-ui panel sign-in"], xuiMissing:["x-ui روی این سرور نصب نیست.","x-ui is not installed on this server."],
+  installXui:["نصب x-ui","Install x-ui"], installing:["در حال نصب، چند دقیقه طول می‌کشد…","Installing, a few minutes…"], installFail:["نصب ناموفق بود. گزارش را ببین.","Install failed. See the log."],
+  xuiLog:["گزارش نصب","Install log"],
+  iran2Title:["ایران دوم","Second Iran"], iran2Body:["IP ایران دوم را بده؛ دستورها را روی سرورهای خارج اجرا کن و کد را روی ایران دوم وارد کن. این کد محرمانه است.","Enter the second Iran IP; run the commands on the foreign servers and paste the code on the second Iran. This code is secret."],
+  otherIp:["IP ایران دوم","Second Iran IP"], exportCode:["ساخت کد","Make code"], iran2Bad:["IP ایران دوم را درست وارد کن.","Enter a valid second Iran IP."],
+  codeReady:["کد اتصال ایران دوم ساخته شد","Second-Iran code is ready"], secretNote:["این کد را جایی عمومی نگذار؛ مثل رمز است.","Keep this code private; it works like a password."],
+  dnsTitle:["اتصال دامنه به سرور (Cloudflare)","Point a domain to this server (Cloudflare)"], token:["توکن Cloudflare","Cloudflare token"], zone:["Zone","Zone"], record:["رکورد کامل","Full record"],
+  dnsSaved:["رکورد DNS ذخیره شد","DNS record saved"], dnsBad:["توکن، Zone و رکورد را کامل وارد کن.","Fill in token, zone and record."],
+  passTitle:["تغییر رمز پنل","Change panel password"], newPass:["رمز عبور جدید","New password"], passHint:["حداقل ۱۰ حرف. رمز جدید جایگزین رمز فعلی می‌شود.","At least 10 characters; it replaces the current password."],
+  passShort:["رمز باید حداقل ۱۰ حرف باشد.","Password must be at least 10 characters."], passSaved:["رمز پنل عوض شد","Panel password changed"],
+  cert:["دانلود گواهی","Download certificate"], certHint:["برای اینکه کروم رمز را ذخیره کند، گواهی را دانلود و در سیستم خود به‌عنوان معتبر نصب کن.","For Chrome to save the password, download this certificate and install it as trusted on your device."],
+  restart:["راه‌اندازی مجدد تانل‌ها","Restart tunnels"], restarted:["تانل‌ها دوباره راه‌اندازی شدند","Tunnels restarted"],
+  themeRow:["تم روشن / تیره","Light / dark theme"], themeRowSub:["پیش‌فرض تیره است؛ انتخاب تو ذخیره می‌شود.","Dark by default; your choice is remembered."],
+  langRow:["زبان رابط","Interface language"], langRowSub:["فارسی (راست‌به‌چپ) یا انگلیسی","Persian (RTL) or English"],
+  logout:["خروج از پنل","Sign out"], logoutSub:["بازگشت به صفحهٔ ورود نمونه","Back to the sample sign-in screen"],
+  loginTitle:["ورود به کنسول","Sign in to the console"], loginSub:["این نمونهٔ نمایشی است؛ هر رمز غیرخالی پذیرفته می‌شود.","This is a demo; any non-empty password works."],
+  loginUser:["نام کاربری","Username"], loginPass:["رمز عبور","Password"], loginPassPh:["رمز نمونه را وارد کن","Enter the demo password"], loginBtn:["ورود","Sign in"],
+  loginEmpty:["رمز عبور را وارد کن.","Enter a password."], loggingIn:["در حال ورود…","Signing in…"], loginOk:["خوش آمدی","Welcome back"], demoNote:["تغییرات این نمونه فقط در همین صفحه می‌مانند و با رفرش پاک می‌شوند.","Demo changes live only on this page and reset on refresh."],
+  loading:["در حال خواندن وضعیت تونل‌ها…","Reading tunnel status…"],
+};
+
+const T = { fa:{}, en:{} };
+for (const k in STR) { T.fa[k] = STR[k][0]; T.en[k] = STR[k][1]; }
+let lang = "fa", theme = "dark", tab = "map";
+try { lang = localStorage.getItem("gretun.lang") || "fa"; theme = localStorage.getItem("gretun.theme") || "dark"; } catch (e) {}
+const t = k => (T[lang] && T[lang][k]) || k;
+const fmt = (s, vars) => String(s).replace(/\{(\w+)\}/g, (_, k) => (vars && vars[k] != null ? vars[k] : ""));
+
+/* ============ 11. Sample data (all fake, no network) ============ */
+const DATA = {};
+let routeFilter = "all";
+let booting = true;
+const $ = id => document.getElementById(id);
+const esc = v => String(v == null ? "" : v).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+const L = o => !o ? "" : (lang === "fa" ? (o.fa || o.name) : (o.en || o.name));
+const peerOf = name => DATA.peers.find(p => p.name === name);
+const locOf = name => DATA.locations.find(l => l.name === name);
+const geo = name => peerOf(name) || locOf(name) || { name, fa: name, en: name, flag: "🏳️" };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ============ 12. Icons ============ */
+const ICONS = {
+  map:'<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h6a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h6"/>',
+  servers:'<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h4M11 16.5h4"/>',
+  relays:'<circle cx="5" cy="19" r="2"/><circle cx="19" cy="9" r="2"/><circle cx="12" cy="14" r="2"/><path d="M6.5 17.5l4-3M13.5 12.5l4-3"/>',
+  settings:'<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
+  activity:'<path d="M3 12h4l2.5-7 5 14 2.5-7h4"/>',
+  arrowDown:'<path d="M12 4v16M6 14l6 6 6-6"/>', arrowUp:'<path d="M12 20V4M6 10l6-6 6 6"/>',
+  cpu:'<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="10" y="10" width="4" height="4" rx="1"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>', x:'<path d="M6 6l12 12M18 6L6 18"/>',
+  refresh:'<path d="M20 11a8 8 0 1 0-2.3 6.4M20 4v7h-7"/>',
+  trash:'<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/>',
+  edit:'<path d="M4 20h4l11-11-4-4L4 16v4zM13.5 6.5l4 4"/>',
+  copy:'<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+  check:'<path d="M5 12.5l4.5 4.5L19 7"/>', alert:'<path d="M12 3.5 2.8 19.5h18.4L12 3.5zM12 9.5v4.5M12 17h.01"/>',
+  ban:'<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>', play:'<path d="M7 4.5v15l13-7.5-13-7.5z"/>',
+  zap:'<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>', terminal:'<path d="M4 17l6-5-6-5M12 19h8"/>',
+  download:'<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>', info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
+  shield:'<path d="M12 3l8 3v6c0 5-3.4 8.2-8 9-4.6-.8-8-4-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon:'<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>',
+  globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  lock:'<rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+  wifiOff:'<path d="M2 2l20 20M8.5 13.5a5 5 0 0 1 5-1.2M5 10a10 10 0 0 1 4.2-2.2M19 10a10 10 0 0 0-6.5-2.9M12 20h.01"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/>'
+};
+const icon = k => '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[k] || "") + '</svg>';
+
+/* ============ 13. Small DOM helpers ============ */
+let toastTimer = null;
+function toast(msg, isErr) {
+  clearTimeout(toastTimer);
+  const e = $("toast");
+  if (!e) return;
+  e.textContent = msg || "";
+  e.className = isErr ? "err" : "";
+  if (msg) toastTimer = setTimeout(() => { e.textContent = ""; }, isErr ? 4200 : 2600);
+}
+function spark(vals, id, blue) {
+  const w = 140, h = 32, pad = 3;
+  const mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals), span = (mx - mn) || 1;
+  const pts = vals.map((v, i) => [i / (vals.length - 1) * w, h - pad - ((v - mn) / span) * (h - pad * 2)]);
+  const line = pts.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ");
+  const area = "0," + h + " " + line + " " + w + "," + h;
+  return '<svg class="spark' + (blue ? " blue" : "") + '" viewBox="0 0 ' + w + " " + h + '" preserveAspectRatio="none" aria-hidden="true"><polygon points="' + area + '"></polygon><polyline ' + (id ? 'id="' + id + '" ' : "") + 'points="' + line + '"></polyline></svg>';
+}
+function sparkPoints(vals) {
+  const w = 140, h = 32, pad = 3;
+  const mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals), span = (mx - mn) || 1;
+  return vals.map((v, i) => (i / (vals.length - 1) * w).toFixed(1) + "," + (h - pad - ((v - mn) / span) * (h - pad * 2)).toFixed(1)).join(" ");
+}
+function ring(pct, size) {
+  size = size || 132;
+  const st = 10, r = (size - st) / 2, c = 2 * Math.PI * r, cx = size / 2;
+  const dash = (c * clamp(pct, 0, 100) / 100).toFixed(1);
+  const id = "rg" + Math.random().toString(36).slice(2, 7);
+  return '<svg class="ring" width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + " " + size + '" role="img" aria-label="' + pct + '%">' +
+    '<defs><linearGradient id="' + id + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--info)"/></linearGradient></defs>' +
+    '<circle cx="' + cx + '" cy="' + cx + '" r="' + r + '" fill="none" stroke="var(--ring-track)" stroke-width="' + st + '"/>' +
+    '<circle cx="' + cx + '" cy="' + cx + '" r="' + r + '" fill="none" stroke="url(#' + id + ')" stroke-width="' + st + '" stroke-linecap="round" stroke-dasharray="' + dash + " " + c.toFixed(1) + '" transform="rotate(-90 ' + cx + " " + cx + ')"' + (pct <= 0 ? ' opacity="0"' : "") + "/></svg>";
+}
+function meter(label, val, cls) {
+  return '<div class="meter"><span>' + esc(label) + '</span><span class="bar ' + (cls || "") + '"><i style="width:' + clamp(val, 0, 100) + '%"></i></span><b>' + val + '%</b></div>';
+}
+function flag(o) { return '<span class="flag" aria-hidden="true">' + (o && o.flag ? o.flag : "🏳️") + "</span>"; }
+function chips(ports) {
+  return ports && ports.length ? ports.map(p => '<span class="chip port">' + esc(p) + "</span>").join("") : '<span class="chip">' + esc(t("noPorts")) + "</span>";
+}
+function badge(key) {
+  const cls = { up: "ok", warn: "warn", down: "bad", off: "mu" }[key] || "mu";
+  const label = { up: t("up"), warn: t("warn"), down: t("down"), off: t("offState") }[key];
+  return '<span class="badge ' + cls + '"><i class="dot' + (key === "up" ? " pulse" : "") + '"></i>' + label + "</span>";
+}
+
+/* ============ 14. Derived tunnel state ============ */
+function statusOf(l) {
+  const p = l.via === "direct" ? null : peerOf(l.via);
+  if (!p || !p.relay) return { key: "off", reason: t("rNoRelay") };
+  if (!p.up) {
+    const r = (p.name === l.name && p.ms == null) ? t("rPingFail") : fmt(t("rRelayOff"), { name: L(p) });
+    return { key: "down", reason: r };
+  }
+  if (l.base === "warn") return { key: "warn", reason: l.reason ? (l.reason[lang] || l.reason.fa) : t("rWarn") };
+  if (l.base === "down") return { key: "down", reason: l.reason ? (l.reason[lang] || l.reason.fa) : t("rDown") };
+  return { key: "up", reason: "" };
+}
+function summary() {
+  const total = DATA.locations.length;
+  const c = { up: 0, warn: 0, down: 0, off: 0 };
+  DATA.locations.forEach(l => { c[statusOf(l).key]++; });
+  return { total, up: c.up, warn: c.warn, down: c.down, off: c.off, pct: total ? Math.round(c.up / total * 100) : 0 };
+}
+function servers() {
+  const used = new Set();
+  const list = DATA.peers.map(p => {
+    const locs = DATA.locations.filter(l => l.address === p.ip);
+    locs.forEach(l => used.add(l));
+    return { name: p.name, ip: p.ip, peer: p, locs };
+  });
+  DATA.locations.filter(l => !used.has(l)).forEach(l => {
+    let s = list.find(x => x.ip === l.address);
+    if (!s) { s = { name: l.name, ip: l.address, peer: null, locs: [] }; list.push(s); }
+    s.locs.push(l);
+  });
+  return list.map(s => {
+    const ports = [];
+    s.locs.forEach(l => l.ports.forEach(p => { if (ports.indexOf(p) < 0) ports.push(p); }));
+    const firstVia = s.locs.find(l => l.via !== "direct" && l.via !== s.name) || s.locs[0] || {};
+    return Object.assign({}, s, { ports, via: firstVia.via || "direct" });
+  });
+}
+
+/* ============ 15. Map page (Rail Console) ============ */
+function segHtml(state, ms, label) {
+  const msTxt = (state === "down" || state === "off") ? t("off") : (ms == null ? "—" : ms + " " + t("ms"));
+  return '<div class="seg s-' + state + '" role="listitem" aria-label="' + esc(label + ": " + msTxt) + '"><span class="track" aria-hidden="true"></span><span class="seg-ms">' + esc(msTxt) + "</span></div>";
+}
+function routeCard(l, i) {
+  const p = l.via === "direct" ? null : peerOf(l.via);
+  const st = statusOf(l);
+  const stCls = { up: "s-up", warn: "s-warn", down: "s-down", off: "s-off" }[st.key];
+  const seg1 = !p ? "off" : (!p.up ? "down" : "up");
+  const seg2 = st.key === "off" ? "off" : (st.key === "down" ? "down" : (st.key === "warn" ? "warn" : "up"));
+  const total = p && p.up ? p.ms : null;
+  const maxTraffic = Math.max.apply(null, DATA.locations.map(x => x.traffic || 0).concat([1]));
+  const relayLabel = p ? L(p) : t("pickRelay");
+  const relayNode = p
+    ? '<div class="node relay' + (!p.up ? " bad" : "") + '" role="listitem">' +
+        '<div class="n-top">' + flag(p) + "<span>" + esc(L(p)) + '</span><span class="n-role">' + esc(t("roleRelay")) + "</span></div>" +
+        '<span class="n-sub">' + esc(p.ip) + "</span>" +
+        '<div class="n-meta"><span class="n-state">' + (p.ms != null ? p.ms + " " + t("ms") : t("off")) + '</span><span class="bar ' + (p.load > 101 ? "warn" : "blue") + '" style="width:46px" aria-hidden="true"><i style="width:' + clamp(p.load, 0, 100) + '%"></i></span></div>' +
+      "</div>"
+    : '<div class="node relay bad" role="listitem"><div class="n-top"><span>' + esc(t("pickRelay")) + '</span></div><span class="n-sub">—</span></div>';
+  const reasonHtml = st.key === "up" ? "" :
+    '<span class="reason ' + (st.key === "warn" ? "warn" : (st.key === "off" ? "mu" : "")) + '">' + icon(st.key === "off" ? "ban" : "alert") + "<span>" + esc(st.reason) + "</span></span>";
+  return '<article class="route ' + stCls + '" style="--i:' + i + '" aria-label="' + esc(L(l) + " — " + relayLabel + " — " + ({ up: t("up"), warn: t("warn"), down: t("down"), off: t("offState") })[st.key]) + '">' +
+    '<div class="route-head">' +
+      '<div class="route-title"><span class="route-id">R-' + String(i + 1).padStart(2, "0") + "</span>" + flag(l) + "<h3>" + esc(L(l)) + "</h3>" + badge(st.key) + "</div>" +
+      '<span class="route-total">' + esc(t("total")) + ": " + (total != null ? total + " " + t("ms") : "—") + "</span>" +
+    "</div>" +
+    '<div class="rail" role="list" aria-label="' + esc(t("routesTitle")) + '">' +
+      '<div class="node hub" role="listitem"><div class="n-top">' + flag({ flag: "🇮🇷" }) + "<span>" + esc(t("iran")) + '</span><span class="n-role">' + esc(t("roleHub")) + '</span></div><span class="n-sub">' + esc(DATA.ip) + '</span><div class="n-meta"><span class="n-state">' + esc(t("roleHub")) + "</span></div></div>" +
+      segHtml(seg1, p ? p.ms : null, t("iran") + " ← " + relayLabel) +
+      relayNode +
+      segHtml(seg2, l.seg ? l.seg[1] : null, relayLabel + " ← " + L(l)) +
+      '<div class="node exit' + (st.key === "down" ? " bad" : "") + '" role="listitem">' +
+        '<div class="n-top">' + flag(l) + "<span>" + esc(L(l)) + '</span><span class="n-role">' + esc(t("roleExit")) + "</span></div>" +
+        '<span class="n-sub">' + esc(l.address) + "</span>" +
+        '<div class="n-meta">' + chips(l.ports) + "</div>" +
+      "</div>" +
+    "</div>" +
+    '<div class="route-foot">' +
+      (reasonHtml || '<span class="reason mu">' + icon("check") + "<span>" + esc(t("roleRelay")) + " " + esc(relayLabel) + " · " + esc(t("up")) + "</span></span>") +
+      '<span class="traffic"><span>' + (l.traffic > 0 ? l.traffic.toFixed(1) + " MB/s" : "0.0 MB/s") + '</span><span class="bar ' + (st.key === "up" ? "" : (st.key === "warn" ? "warn" : "bad")) + '" aria-hidden="true"><i style="width:' + (l.traffic > 0 ? clamp(l.traffic / maxTraffic * 100, 6, 100) : 0) + '%"></i></span></span>' +
+    "</div>" +
+  "</article>";
+}
+function filterBtn(key, label, n) {
+  return '<button type="button" id="f-' + key + '" class="filter' + (routeFilter === key ? " on" : "") + '" aria-pressed="' + (routeFilter === key) + '" onclick="setRouteFilter(\'' + key + '\')">' + esc(label) + " <b>" + n + "</b></button>";
+}
+function boardHtml() {
+  const s = summary();
+  const head = '<div class="section-head" style="margin-bottom:10px">' +
+    '<div><h2 id="routesTitle">' + esc(t("routesTitle")) + '</h2><small class="sub">' + esc(t("routesSub")) + "</small></div>" +
+    '<div class="filters" role="group" aria-label="' + esc(t("routesTitle")) + '">' + filterBtn("all", t("filterAll"), s.total) + filterBtn("up", t("filterUp"), s.up) + filterBtn("warn", t("filterWarn"), s.warn) + filterBtn("down", t("filterDown"), s.down + s.off) + "</div>" +
+  "</div>" +
+  '<div class="legend" aria-hidden="true"><span><i class="l-up"></i>' + esc(t("legendUp")) + '</span><span><i class="l-warn"></i>' + esc(t("legendWarn")) + '</span><span><i class="l-down"></i>' + esc(t("legendDown")) + '</span></div>';
+  let body;
+  if (!DATA.locations.length) {
+    body = '<div class="empty" style="margin-top:12px"><span class="e-ico">' + icon("map") + "</span><b>" + esc(t("noRoutesTitle")) + "</b><p>" + esc(t("noRoutesBody")) + '</p><button type="button" class="btn pri" onclick="addSheet()">' + icon("plus") + esc(t("add")) + "</button></div>";
+  } else {
+    const rows = DATA.locations.map((l, i) => ({ l, i, st: statusOf(l) })).filter(x => {
+      if (routeFilter === "all") return true;
+      if (routeFilter === "down") return x.st.key === "down" || x.st.key === "off";
+      return x.st.key === routeFilter;
+    });
+    body = rows.length
+      ? '<div class="rail-board" style="margin-top:10px">' + rows.map(x => routeCard(x.l, x.i)).join("") + "</div>"
+      : '<div class="empty" style="margin-top:12px"><span class="e-ico">' + icon("ban") + "</span><b>" + esc(t("emptyFilterTitle")) + "</b><p>" + esc(t("emptyFilterBody")) + '</p><button type="button" class="btn" onclick="setRouteFilter(\'all\')">' + esc(t("showAll")) + "</button></div>";
+  }
+  return head + body;
+}
+function heroCardHtml() {
+  const s = summary();
+  const allOk = s.total > 0 && s.up === s.total;
+  const none = s.total === 0;
+  const connKey = none ? "mu" : (allOk ? "ok" : (s.down > 0 ? "bad" : "warn"));
+  const connTxt = none ? t("connNone") : (allOk ? t("connAllOk") : t("connSome"));
+  const subTxt = s.total ? fmt("{up} / {total}", { up: s.up, total: s.total }) + " " + t("up") : t("connNone");
+  return '<aside class="card hero-card" aria-label="' + esc(t("connection")) + '">' +
+    '<div class="ring-wrap">' + ring(s.pct) + '<div class="ring-center"><b>' + s.pct + '%</b><small>' + esc(t("connection")) + "</small></div></div>" +
+    "<div>" +
+      '<span class="badge ' + connKey + '"><i class="dot' + (allOk ? " pulse" : "") + '"></i>' + esc(connTxt) + "</span>" +
+      "<h2>" + esc(t("connCardTitle")) + "</h2>" +
+      "<small>" + esc(subTxt) + "</small>" +
+      '<div class="counts">' +
+        '<div class="count ok"><span>' + esc(t("heroCountOk")) + '</span><b>' + s.up + "</b></div>" +
+        '<div class="count warn"><span>' + esc(t("heroCountWarn")) + '</span><b>' + s.warn + "</b></div>" +
+        '<div class="count bad"><span>' + esc(t("heroCountBad")) + '</span><b>' + (s.down + s.off) + "</b></div>" +
+        '<div class="count"><span>' + esc(t("heroCountOff")) + '</span><b>' + s.off + "</b></div>" +
+      "</div>" +
+    "</div>" +
+  "</aside>";
+}
+function sideRelaysHtml() {
+  if (!DATA.peers.filter(p => p.relay).length) {
+    return '<div class="card"><div class="empty" style="border:0;padding:14px 6px;background:transparent"><span class="e-ico">' + icon("relays") + "</span><b>" + esc(t("noRelays")) + "</b><p>" + esc(t("noRelaysBody")) + "</p></div></div>";
+  }
+  const rows = DATA.peers.filter(p => p.relay).map(p => {
+    const n = DATA.locations.filter(l => l.via === p.name).length;
+    return '<div class="peer">' +
+      '<div class="peer-top"><span class="peer-name">' + flag(p) + "<span>" + esc(L(p)) + '</span><span class="mono">' + esc(p.ip) + "</span></span>" + badge(p.up ? "up" : "down") + "</div>" +
+      '<div class="peer-meta"><span>' + (n ? fmt(t("relayRoutes"), { n }) : t("relayNoRoutes")) + '</span><span class="mono">' + (p.ms != null ? p.ms + " " + t("ms") : "—") + " · " + esc(t("load")) + " " + p.load + "%</span></div>" +
+      '<span class="bar ' + (!p.up ? "bad" : (p.load > 101 ? "warn" : "")) + '" aria-hidden="true"><i style="width:' + clamp(p.up ? p.load : 0, 0, 100) + '%"></i></span>' +
+    "</div>";
+  }).join("");
+  return '<div class="card">' +
+    '<div class="row" style="margin-top:2px"><h2>' + esc(t("relaysTitle")) + "</h2><span class=\"badge info\">" + DATA.peers.filter(p => p.relay).filter(p => p.up).length + " / " + DATA.peers.filter(p => p.relay).length + "</span></div>" +
+    rows + '<p class="side-note">' + esc(t("railNote")) + "</p></div>";
+}
+function kpisHtml() {
+  const hist = DATA.history;
+  return '<section class="kpis" aria-label="' + esc(t("livePing")) + '">' +
+    '<div class="kpi accent"><div class="k-label">' + icon("activity") + "<span>" + esc(t("livePing")) + '</span></div><div class="k-val"><span class="live-dot" aria-hidden="true"></span><span id="livePingVal">' + DATA.live.ms + '</span><small>ms</small></div><div id="livePingSpark">' + spark(DATA.live.series, "livePingLine") + '</div><div class="k-foot"><span>' + esc(t("livePingSub")) + '</span><span class="mono">' + esc(t("up")) + "</span></div></div>" +
+    '<div class="kpi"><div class="k-label">' + icon("arrowDown") + "<span>" + esc(t("received")) + '</span></div><div class="k-val">' + DATA.rate.down.toFixed(1) + '<small>MB/s</small></div>' + spark(hist.down, "", true) + '<div class="k-foot"><span>' + esc(t("ports")) + '</span><span class="mono">↓ 443 · 8443</span></div></div>' +
+    '<div class="kpi"><div class="k-label">' + icon("arrowUp") + "<span>" + esc(t("sent")) + '</span></div><div class="k-val">' + DATA.rate.up.toFixed(1) + '<small>MB/s</small></div>' + spark(hist.up, "", false) + '<div class="k-foot"><span>' + esc(t("relaysTitle")) + '</span><span class="mono">' + DATA.peers.filter(p => p.up).length + " / " + DATA.peers.length + "</span></div></div>" +
+    '<div class="kpi"><div class="k-label">' + icon("cpu") + "<span>" + esc(t("host")) + '</span></div><div class="k-val">' + DATA.metrics.cpu + '<small>% CPU</small></div><div class="host-meters">' + meter("CPU", DATA.metrics.cpu, DATA.metrics.cpu > 75 ? "warn" : "") + meter("RAM", DATA.metrics.mem, DATA.metrics.mem > 75 ? "warn" : "blue") + meter("Disk", DATA.metrics.disk, DATA.metrics.disk > 80 ? "bad" : "blue") + '</div><div class="k-foot"><span>' + esc(t("hostSub")) + '</span><span class="mono">' + esc(DATA.ip) + "</span></div></div>" +
+  "</section>";
+}
+function mapPage() {
+  const s = summary();
+  return '<section class="hero">' +
+    '<div class="hero-copy"><span class="eyebrow"><i class="dot"></i>' + esc(t("eyebrow")) + "</span>" +
+      "<h1>" + esc(t("headline")) + "</h1>" +
+      '<p class="lead">' + esc(t("lead")) + "</p>" +
+      '<div class="hero-cta"><button type="button" class="btn pri" onclick="ctaSpeed()">' + icon("zap") + esc(t("ctaSpeed")) + '</button><button type="button" class="btn ghost" onclick="go(\'relays\')">' + icon("relays") + esc(t("ctaRelays")) + "</button></div></div>" +
+    heroCardHtml() +
+  "</section>" +
+  '<div class="dash"><section aria-labelledby="routesTitle">' + boardHtml() + "</section>" + '<aside class="side">' + sideRelaysHtml() + "</aside></div>" +
+  kpisHtml();
+}
+function skeletonHtml() {
+  return '<div aria-busy="true" aria-label="' + esc(t("loading")) + '">' +
+    '<div class="hero"><div class="hero-copy"><div class="sk sk-line" style="width:34%;height:14px"></div><div class="sk sk-line" style="width:82%;height:38px;margin-top:16px"></div><div class="sk sk-line" style="width:64%;height:38px"></div><div class="sk sk-line" style="width:88%;height:12px;margin-top:18px"></div><div class="sk sk-line" style="width:42%;height:42px;margin-top:22px;border-radius:12px"></div></div>' +
+    '<div class="card" style="display:grid;grid-template-columns:108px 1fr;gap:16px;align-items:center"><div class="sk" style="width:108px;height:108px;border-radius:50%"></div><div><div class="sk sk-line" style="width:55%;height:16px"></div><div class="sk sk-line" style="width:80%;height:12px"></div><div class="sk sk-line" style="width:100%;height:34px;margin-top:14px;border-radius:12px"></div></div></div></div>' +
+    '<div class="sk sk-line" style="width:20%;height:18px;margin:4px 0 14px"></div>' +
+    '<div class="rail-board">' + [0, 1, 2, 3].map(() => '<div class="sk-route"><div class="sk sk-node"></div><div class="sk sk-seg"></div><div class="sk sk-node"></div><div class="sk sk-seg"></div><div class="sk sk-node"></div></div>').join("") + "</div>" +
+    '<div class="kpis">' + [0, 1, 2, 3].map(() => '<div class="kpi"><div class="sk sk-line" style="width:46%"></div><div class="sk sk-line" style="width:64%;height:26px;margin-top:12px"></div><div class="sk sk-line" style="width:90%;height:26px;margin-top:8px"></div></div>').join("") + "</div>" +
+  "</div>";
+}
+function setRouteFilter(f) {
+  routeFilter = f;
+  draw();
+  const b = $("f-" + f);
+  if (b) b.focus();
+}
+function ctaSpeed() {
+  go("relays");
+  setTimeout(() => { startSpeed(); }, 120);
+}
+function tickLive() {
+  const v = clamp(Math.round(58 + (Math.random() * 14 - 7)), 44, 86);
+  DATA.live.series.push(v);
+  DATA.live.series.shift();
+  DATA.live.ms = v;
+  const el = $("livePingVal");
+  if (el) el.textContent = v;
+  const line = $("livePingLine");
+  if (line) line.setAttribute("points", sparkPoints(DATA.live.series));
+}
+
+/* ============ 16. Shell: header, nav, dock ============ */
+function renderChrome() {
+  const tabs = ["map", "servers", "relays", "settings"];
+  const tabBtn = (k, mobile) => '<button type="button" class="tab' + (tab === k ? " on" : "") + '"' + (tab === k ? ' aria-current="page"' : "") + ' onclick="go(\'' + k + '\')">' + icon(k) + "<span>" + esc(t(k)) + "</span></button>";
+  const themeBtn = '<button type="button" class="icon-btn" onclick="toggleTheme()" aria-label="' + esc(t("themeRow")) + '" title="' + esc(t("themeRow")) + '">' + icon(theme === "dark" ? "sun" : "moon") + "</button>";
+  const langBtn = '<button type="button" class="icon-btn" onclick="toggleLang()" aria-label="' + esc(t("langRow")) + '" title="' + esc(t("langRow")) + '">' + icon("globe") + "</button>";
+  $("topIn").innerHTML =
+    '<a class="brand" href="#" onclick="go(\'map\');return false" aria-label="gretun"><span class="brand-mark">' + icon("relays") + '</span><span class="brand-txt"><b>gretun</b><small>' + esc(t("brandSub")) + "</small></span></a>" +
+    (DATA.logged ? '<nav class="tabs" aria-label="' + esc(t("map")) + '">' + tabs.map(k => tabBtn(k, false)).join("") + "</nav>" : "") +
+    '<span class="top-sp"></span><div class="top-actions"><span class="clock" id="clock" aria-hidden="true"></span>' + langBtn + themeBtn + "</div>";
+  const dock = $("dock");
+  if (DATA.logged) {
+    dock.innerHTML = '<div class="dock-in">' + tabs.map(k => tabBtn(k, true)).join("") + "</div>";
+    dock.hidden = false;
+  } else {
+    dock.innerHTML = "";
+    dock.hidden = true;
+  }
+  tickClock();
+}
+function tickClock() {
+  const el = $("clock");
+  if (!el) return;
+  try {
+    const d = new Date();
+    el.textContent = d.toLocaleTimeString(lang === "fa" ? "fa-IR" : "en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
+  } catch (e) { el.textContent = ""; }
+}
+function toggleTheme() {
+  theme = theme === "dark" ? "light" : "dark";
+  try { localStorage.setItem("gretun.theme", theme); } catch (e) {}
+  draw();
+}
+function toggleLang() {
+  lang = lang === "fa" ? "en" : "fa";
+  try { localStorage.setItem("gretun.lang", lang); } catch (e) {}
+  draw();
+}
+function go(next) {
+  tab = next;
+  closeSheet();
+  draw();
+  window.scrollTo(0, 0);
+  const main = $("app");
+  if (main) main.focus({ preventScroll: true });
+}
+function draw() {
+  const root = document.documentElement;
+  root.lang = lang;
+  root.dir = lang === "fa" ? "rtl" : "ltr";
+  root.dataset.t = theme;
+  renderChrome();
+  const app = $("app");
+  if (!DATA.logged) { app.innerHTML = loginView(); return; }
+  if (booting) { app.innerHTML = skeletonHtml(); return; }
+  app.innerHTML = pages[tab] ? pages[tab]() : pages.map();
+  if (tab === "relays") renderSpeedCard();
+}
+/* ============ 17. Extra copy ============ */
+const EXTRA = {
+  copyFail:["کپی نشد؛ متن را دستی انتخاب کن.","Copy failed; select the text manually."],
+  relayDeleted:["واسطهٔ «{name}» حذف شد","Relay “{name}” deleted"],
+  certDemoTitle:["گواهی TLS (نمونه)","TLS certificate (sample)"],
+  certDemoBody:["در نسخهٔ واقعی gretun فایل gretun.crt از همین سرور دانلود و به‌عنوان معتبر نصب می‌شود. این نمونه فقط متن گواهی را نشان می‌دهد.","In real gretun, gretun.crt is downloaded from this server and installed as trusted. This demo only shows sample certificate text."],
+  appearanceTitle:["ظاهر، زبان و حساب","Appearance, language & account"],
+  manualNote:["بعد از اجرا، از تب واسطه‌ها یک واسطه انتخاب کن تا پورت‌ها فعال شوند.","After running it, pick a relay in the Relays tab to activate the ports."],
+  electronNote:["این یک نمونهٔ نمایشی است؛ داده‌ها واقعی نیستند.","This is a demo; the data is not real."],
+  connCardTitle:["وضعیت کل تونل‌ها","Overall tunnel health"]
+};
+for (const k in EXTRA) { STR[k] = EXTRA[k]; T.fa[k] = EXTRA[k][0]; T.en[k] = EXTRA[k][1]; }
+
+/* ============ 18. Sheet, focus, form helpers ============ */
+let lastFocus = null, confirmFn = null;
+function openSheet(html) {
+  lastFocus = document.activeElement;
+  const v = $("veil"), s = $("sheet");
+  s.innerHTML = html;
+  v.hidden = false;
+  document.body.style.overflow = "hidden";
+  s.querySelectorAll("input,textarea,select").forEach(el => {
+    el.addEventListener("input", () => setErr(el.id, ""));
+    el.addEventListener("change", () => setErr(el.id, ""));
+  });
+  setTimeout(() => {
+    const f = s.querySelector("input:not([readonly]),textarea,select,button:not(.sheet-x)");
+    (f || s.querySelector(".sheet-x") || s).focus();
+  }, 40);
+}
+function closeSheet() {
+  const v = $("veil");
+  if (!v || v.hidden) return;
+  v.hidden = true;
+  $("sheet").innerHTML = "";
+  document.body.style.overflow = "";
+  confirmFn = null;
+  const lf = lastFocus;
+  lastFocus = null;
+  if (lf && document.contains(lf)) { try { lf.focus({ preventScroll: true }); } catch (e) {} }
+}
+function sheetHead(title, sub) {
+  return '<div class="sheet-head"><div><h2 id="sheetTitle">' + esc(title) + "</h2>" + (sub ? "<p>" + esc(sub) + "</p>" : "") + '</div><button type="button" class="sheet-x" onclick="closeSheet()" aria-label="' + esc(t("close")) + '">' + icon("x") + "</button></div>";
+}
+function confirmSheet(title, body, fn, btnLabel) {
+  confirmFn = fn;
+  openSheet(sheetHead(title) + '<p class="sub" style="line-height:1.95;font-size:12.5px;margin-top:8px">' + esc(body) + "</p>" +
+    '<div class="sheet-actions"><button type="button" class="btn" onclick="closeSheet()">' + esc(t("cancel")) + '</button><button type="button" class="btn danger" id="confirmBtn" onclick="runConfirm(this)">' + icon("trash") + esc(btnLabel || t("del")) + "</button></div>");
+}
+function runConfirm(btn) {
+  if (!confirmFn) return;
+  const fn = confirmFn;
+  confirmFn = null;
+  fn(btn);
+}
+function setErr(id, msg) {
+  const el = $(id), box = $(id + "-err");
+  if (el) { el.classList.toggle("invalid", !!msg); el.setAttribute("aria-invalid", msg ? "true" : "false"); }
+  if (box) box.textContent = msg || "";
+  return !msg;
+}
+function fInput(id, label, o) {
+  o = o || {};
+  return '<div class="field"><label for="' + id + '">' + esc(label) + "</label>" +
+    '<input id="' + id + '" type="' + (o.type || "text") + '"' + (o.ltr === false ? "" : ' class="ltr"') + ' value="' + esc(o.value || "") + '"' +
+    (o.ph ? ' placeholder="' + esc(o.ph) + '"' : "") + ' autocomplete="' + (o.auto || "off") + '" autocapitalize="off" spellcheck="false"' +
+    ' aria-describedby="' + id + '-err"' + (o.maxlength ? ' maxlength="' + o.maxlength + '"' : "") + (o.readonly ? " readonly" : "") + ">" +
+    '<span class="err" id="' + id + '-err" role="alert"></span>' + (o.hint ? '<span class="hint">' + esc(o.hint) + "</span>" : "") + "</div>";
+}
+function fSelect(id, label, options, hint) {
+  return '<div class="field"><label for="' + id + '">' + esc(label) + '</label><select id="' + id + '">' + options + '</select><span class="err" id="' + id + '-err" role="alert"></span>' + (hint ? '<span class="hint">' + esc(hint) + "</span>" : "") + "</div>";
+}
+const RE_NAME = /^[a-z0-9-]{1,12}$/;
+const RE_IP = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+const RE_PORT = /^\d{1,5}$/;
+function validPort(v) { return RE_PORT.test(v) && +v >= 1 && +v <= 65535; }
+function parsePorts(str) {
+  const parts = String(str || "").trim().split(/[,\s،]+/).filter(Boolean);
+  if (!parts.length) return { ok: true, ports: [] };
+  const ports = [];
+  for (const part of parts) {
+    if (!validPort(part)) return { ok: false, ports: [] };
+    const n = +part;
+    if (ports.indexOf(n) < 0) ports.push(n);
+  }
+  return { ok: true, ports };
+}
+async function copyText(id) {
+  const el = $(id);
+  if (!el) return;
+  const text = el.textContent || "";
+  try { await navigator.clipboard.writeText(text); toast(t("copied")); return; } catch (e) {}
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;inset:0;opacity:0;pointer-events:none";
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    if (ok) { toast(t("copied")); return; }
+  } catch (e2) {}
+  toast(t("copyFail"), true);
+}
+
+/* ============ 19. Login ============ */
+function loginView() {
+  return '<div class="login"><form class="card login-card" onsubmit="doLogin(event)" novalidate>' +
+    '<div class="login-brand"><span class="brand-mark">' + icon("relays") + '</span><h1>gretun</h1><p>' + esc(t("loginTitle")) + "</p></div>" +
+    '<p class="sub" style="text-align:center;line-height:1.9;font-size:12px;margin-bottom:4px">' + esc(t("loginSub")) + "</p>" +
+    fInput("lu", t("loginUser"), { value: "admin", readonly: true }) +
+    fInput("lp", t("loginPass"), { type: "password", ltr: false, ph: t("loginPassPh"), auto: "current-password", hint: t("loginEmpty") }) +
+    '<button type="submit" class="btn pri w" id="loginBtn" style="margin-top:16px">' + icon("lock") + esc(t("loginBtn")) + "</button>" +
+    '<div class="login-foot"><button type="button" class="btn sm ghost" onclick="certSheet()">' + icon("download") + esc(t("cert")) + "</button><small>" + esc(t("demoNote")) + "</small></div>" +
+  "</form></div>";
+}
+async function doLogin(e) {
+  if (e) e.preventDefault();
+  const pw = $("lp");
+  if (!pw || !pw.value.trim()) { setErr("lp", t("loginEmpty")); if (pw) pw.focus(); return; }
+  const btn = $("loginBtn");
+  if (btn) { btn.disabled = true; btn.innerHTML = icon("refresh") + esc(t("loggingIn")); }
+  await sleep(550);
+  DATA.logged = true; booting = false; tab = "map";
+  draw();
+  toast(t("loginOk"));
+}
+function logout() {
+  closeSheet();
+  DATA.logged = false; tab = "map";
+  draw();
+  toast(t("logout"));
+}
+function certSheet() {
+  openSheet(sheetHead(t("certDemoTitle"), t("certDemoBody")) +
+    '<pre>-----BEGIN CERTIFICATE-----\nMIIB7TCB0aADAgECAhRgcmV0dW4tZGVtby1jZXJ0aWZpY2F0ZQ==\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA (sample)\nU2FtcGxlIGNlcnRpZmljYXRlIGZvciB0aGUgZ3JldHVuIGRlbW8=\n-----END CERTIFICATE-----</pre>' +
+    '<div class="sheet-actions"><button type="button" class="btn pri" onclick="closeSheet()">' + esc(t("ok")) + "</button></div>");
+}
+
+/* ============ 20. Servers page ============ */
+function viaNameHtml(l) {
+  const p = l.via === "direct" ? null : peerOf(l.via);
+  if (!p || !p.relay) return '<span class="badge mu">' + icon("ban") + " " + esc(t("viaDirect")) + "</span>";
+  return '<span class="badge info">' + flag(p) + " " + esc(t("via") + " " + L(p)) + (p.up ? "" : " · " + esc(t("down"))) + "</span>";
+}
+function serverCard(s) {
+  const g = geo(s.name);
+  const locs = s.locs.length ? s.locs : [null];
+  const steps = locs.map(l => {
+    if (!l) {
+      return '<div class="step"><div class="grow"><span class="chip">' + esc(t("noPorts")) + '</span></div><button type="button" class="btn sm" onclick="portSheet(\'' + esc(s.name) + '\')">' + icon("edit") + esc(t("editPorts")) + "</button></div>";
+    }
+    return '<div class="step"><div class="grow"><div class="row wrap gap8" style="justify-content:flex-start">' + chips(l.ports) + '</div><div style="margin-top:6px">' + viaNameHtml(l) + "</div></div>" +
+      '<button type="button" class="btn sm" onclick="portSheet(\'' + esc(l.name) + '\')">' + icon("edit") + esc(t("editPorts")) + "</button></div>";
+  }).join("");
+  const peerBadge = s.peer ? badge(s.peer.up ? "up" : "down") : '<span class="badge info">' + esc(t("ports")) + "</span>";
+  const peerInfo = s.peer
+    ? '<span class="sub mono ltr">' + (s.peer.ms != null ? s.peer.ms + " " + t("ms") : "—") + " · " + esc(t("load")) + " " + s.peer.load + '%</span><div class="row gap8">' +
+      '<button type="button" class="btn sm" onclick="deploySheet(\'' + esc(s.name) + '\')">' + icon("refresh") + esc(t("rebuild")) + "</button>" +
+      '<button type="button" class="btn sm danger" onclick="delServer(\'' + esc(s.name) + '\')" aria-label="' + esc(t("delServer") + " " + L(g)) + '">' + icon("trash") + "</button></div>"
+    : '<span class="sub">' + esc(t("viaDirect")) + '</span><button type="button" class="btn sm danger" onclick="delServer(\'' + esc(s.name) + '\')">' + icon("trash") + esc(t("del")) + "</button>";
+  return '<article class="card tunnel-card">' +
+    '<div class="row" style="align-items:flex-start"><div class="grow"><h3>' + flag(g) + " " + esc(L(g)) + '</h3><small class="mono ltr" style="display:inline-block;margin-top:3px">' + esc(s.ip) + "</small></div>" + peerBadge + "</div>" +
+    '<div style="margin-top:10px">' + steps + "</div>" +
+    '<div class="divider"></div><div class="row wrap">' + peerInfo + "</div>" +
+  "</article>";
+}
+function serversPage() {
+  const list = servers();
+  const head = '<div class="section-head"><div><h2>' + esc(t("serversTitle")) + '</h2><small class="sub">' + esc(t("serversSub")) + '</small></div><button type="button" class="btn pri" onclick="addSheet()">' + icon("plus") + esc(t("add")) + "</button></div>";
+  if (!list.length) {
+    return head + '<div class="empty" style="margin-top:14px"><span class="e-ico">' + icon("servers") + "</span><b>" + esc(t("noServersTitle")) + "</b><p>" + esc(t("noServersBody")) + '</p><button type="button" class="btn pri" onclick="addSheet()">' + icon("plus") + esc(t("add")) + "</button></div>";
+  }
+  return head + '<div class="grid" style="margin-top:14px">' + list.map(serverCard).join("") + "</div>";
+}
+function portSheet(name) {
+  const l = locOf(name);
+  const g = geo(name);
+  openSheet(sheetHead(t("editPorts") + " — " + L(g), t("portsBad")) +
+    fInput("wp", t("portsLabel"), { value: l ? l.ports.join(",") : "", ph: t("portsPh") }) +
+    '<div class="sheet-actions"><button type="button" class="btn" onclick="closeSheet()">' + esc(t("cancel")) + '</button><button type="button" class="btn pri" id="portsBtn" onclick="savePorts(this,\'' + esc(name) + '\')">' + icon("check") + esc(t("savePorts")) + "</button></div>");
+}
+async function savePorts(btn, name) {
+  const r = parsePorts($("wp").value);
+  if (!r.ok) { setErr("wp", t("portsBad")); $("wp").focus(); return; }
+  btn.disabled = true;
+  await sleep(360);
+  const l = locOf(name);
+  if (l) l.ports = r.ports;
+  else {
+    const s = servers().find(x => x.name === name);
+    if (s) {
+      const g = geo(s.name);
+      DATA.locations.push({ name: s.name, fa: g.fa || s.name, en: g.en || s.name, flag: g.flag || "🏳️", address: s.ip, via: "direct", ports: r.ports, traffic: 0, seg: [null, null], base: "up" });
+    }
+  }
+  closeSheet(); draw();
+  toast(fmt(t("portsSaved"), { name: L(geo(name)) }));
+}
+async function delServer(name) {
+  const s = servers().find(x => x.name === name);
+  if (!s) return;
+  const g = geo(s.name);
+  confirmSheet(t("delServerQ"), fmt(t("delServerBody"), { name: L(g) }), async btn => {
+    btn.disabled = true;
+    await sleep(420);
+    if (s.peer) {
+      const idx = DATA.peers.indexOf(s.peer);
+      if (idx >= 0) DATA.peers.splice(idx, 1);
+      DATA.locations.forEach(l => { if (l.via === s.peer.name) l.via = "direct"; });
+    }
+    DATA.locations = DATA.locations.filter(l => l.address !== s.ip);
+    DATA.speed.rows = []; DATA.speed.done = false;
+    closeSheet(); draw();
+    toast(fmt(t("serverGone"), { name: L(g) }));
+  });
+}
+function deploySheet(name) {
+  const s = servers().find(x => x.name === name);
+  if (!s || !s.peer) return;
+  openSheet(sheetHead(t("rebuildTitle") + " — " + L(geo(name)), t("rebuildBody")) +
+    fInput("su", t("sshUser"), { value: "root" }) +
+    fInput("sp_", t("sshPass"), { type: "password", ltr: false, ph: t("sshPass") }) +
+    fInput("so", t("sshPort"), { value: "22" }) +
+    '<div class="sheet-actions"><button type="button" class="btn" onclick="closeSheet()">' + esc(t("cancel")) + '</button><button type="button" class="btn pri" id="deployBtn" onclick="doDeploy(this,\'' + esc(name) + '\')">' + icon("refresh") + esc(t("rebuild")) + "</button></div>");
+}
+async function doDeploy(btn, name) {
+  const su = $("su").value.trim(), so = $("so").value.trim();
+  let ok = true;
+  if (!su) { setErr("su", t("sshUser")); ok = false; }
+  if (!validPort(so)) { setErr("so", t("portsBad")); ok = false; }
+  if (!ok) return;
+  const old = btn.innerHTML;
+  btn.disabled = true; btn.textContent = t("building");
+  await sleep(1050);
+  const p = peerOf(name);
+  if (p) {
+    p.up = true;
+    p.ms = Math.round(58 + Math.random() * 18);
+    p.load = p.load > 0 ? p.load : 36;
+    DATA.locations.forEach(l => {
+      if (l.via === p.name && (!l.seg || l.seg[1] == null)) l.seg = [18, 38 + ((l.name.length * 7) % 22)];
+    });
+  }
+  DATA.speed.rows = []; DATA.speed.done = false;
+  closeSheet(); draw();
+  toast(fmt(t("rebuildDone"), { name: L(geo(name)) }));
+}
+function manualCommand(node, ports) {
+  const p = ports && ports.length ? ports.join(",") : "443";
+  return "# 1) روی سرور خارج اجرا کن\n" +
+    "ssh root@" + node.ip + " -p 22\n" +
+    "ip tunnel add gre-" + node.name + " mode gre remote " + DATA.ip + " local " + node.ip + " ttl 255\n" +
+    "ip link set gre-" + node.name + " up\n" +
+    "# 2) برگرد به تب واسطه‌ها و یک واسطه برای «" + node.name + "» انتخاب کن\n" +
+    "#    پورت‌های " + p + " بعد از انتخاب واسطه فعال می‌شوند";
+}
+function addSheet() {
+  openSheet(sheetHead(t("addTitle"), t("addBody")) +
+    fInput("rn", t("name"), { ph: t("namePh"), maxlength: 12, hint: t("nameBad") }) +
+    fInput("ri", t("ip"), { ph: t("ipPh"), hint: t("ipBad") }) +
+    '<div class="row gap8" style="align-items:flex-start;gap:10px"><div class="grow">' + fInput("su", t("sshUser"), { value: "root" }) + '</div><div style="width:110px;flex:none">' + fInput("so", t("sshPort"), { value: "22" }) + "</div></div>" +
+    fInput("sp_", t("sshPass"), { type: "password", ltr: false, ph: t("sshPass") }) +
+    fInput("wp", t("portsLabel"), { ph: t("portsPh"), hint: t("portsBad") }) +
+    '<div class="sheet-actions"><button type="button" class="btn" onclick="closeSheet()">' + esc(t("cancel")) + '</button><button type="button" class="btn pri" id="createBtn" onclick="createTunnel(this)">' + icon("plus") + esc(t("addBtn")) + "</button></div>");
+}
+async function createTunnel(btn) {
+  const name = $("rn").value.trim().toLowerCase(), ip = $("ri").value.trim(), su = $("su").value.trim(), sp = $("sp_").value, so = $("so").value.trim(), wp = $("wp").value;
+  let ok = true, first = null;
+  const fail = (id, msg) => { setErr(id, msg); ok = false; if (!first) first = id; };
+  if (!RE_NAME.test(name)) fail("rn", t("nameBad"));
+  else if (DATA.peers.some(p => p.name === name) || DATA.locations.some(l => l.name === name)) fail("rn", t("nameBad"));
+  if (!RE_IP.test(ip)) fail("ri", t("ipBad"));
+  if (!su) fail("su", t("sshUser"));
+  if (!validPort(so)) fail("so", t("portsBad"));
+  const pr = parsePorts(wp);
+  if (!pr.ok) fail("wp", t("portsBad"));
+  if (!ok) { if (first && $(first)) $(first).focus(); return; }
+  btn.disabled = true; btn.textContent = t("building");
+  await sleep(1000);
+  const node = {
+    name, fa: name, en: name, flag: "🏳️", ip, up: true, ms: Math.round(52 + Math.random() * 26), load: Math.round(26 + Math.random() * 18), rx: 0, tx: 0,
+    out: name + "-main", relay: "vless://demo-" + name + "-" + Math.random().toString(36).slice(2, 10) + "@" + ip + ":443?security=reality&sni=" + name + ".mmd-tun.net&fp=chrome&type=tcp&flow=xtls-rprx-vision#" + name
+  };
+  DATA.peers.push(node);
+  if (pr.ports.length) {
+    DATA.locations.push({ name, fa: name, en: name, flag: "🏳️", address: ip, via: "direct", ports: pr.ports, traffic: 0, seg: [18, Math.round(38 + Math.random() * 20)], base: "up" });
+  }
+  DATA.speed.rows = []; DATA.speed.done = false;
+  if (!sp) {
+    closeSheet(); draw();
+    openSheet(sheetHead(t("manualTitle"), t("manualBody")) + "<pre>" + esc(manualCommand(node, pr.ports)) + '</pre><p class="sub" style="margin-top:10px;line-height:1.8">' + esc(t("manualNote")) + '</p><div class="sheet-actions"><button type="button" class="btn pri" onclick="closeSheet()">' + esc(t("ok")) + "</button></div>");
+    return;
+  }
+  closeSheet(); draw();
+  toast(fmt(t("created"), { name }));
+}
+
+/* ============ 21. Relays page ============ */
+function relayCard(p) {
+  const members = DATA.locations.filter(l => l.via === p.name);
+  return '<article class="card tunnel-card">' +
+    '<div class="row" style="align-items:flex-start"><div class="grow"><h3>' + flag(p) + " " + esc(L(p)) + ' <span class="route-id">' + esc(p.out || "cfg") + '</span></h3><small class="mono ltr" style="display:inline-block;margin-top:3px">' + esc(p.ip) + "</small></div>" + badge(p.up ? "up" : "down") + "</div>" +
+    '<div class="row wrap gap8" style="margin-top:10px;justify-content:flex-start">' +
+      '<span class="badge ' + (p.up ? "info" : "mu") + '">' + icon("activity") + " " + (p.ms != null ? p.ms + " " + t("ms") : t("off")) + "</span>" +
+      '<span class="badge ' + (p.load > 101 ? "warn" : "mu") + '">' + esc(t("load")) + " " + p.load + "%</span>" +
+      '<span class="badge mu">' + esc(members.length ? fmt(t("relayRoutes"), { n: members.length }) : t("relayNoRoutes")) + "</span>" +
+    "</div>" +
+    '<span class="bar ' + (!p.up ? "bad" : (p.load > 101 ? "warn" : "")) + '" style="margin-top:10px" aria-hidden="true"><i style="width:' + clamp(p.up ? p.load : 0, 0, 100) + '%"></i></span>' +
+    '<div class="divider"></div><div class="row wrap"><div class="grow"><small style="line-height:1.8;display:block">' + (members.length ? esc(t("members")) + ": " + esc(members.map(m => L(m)).join(lang === "fa" ? "، " : ", ")) : esc(t("noMembers"))) + "</small></div>" +
+    '<div class="row gap8"><button type="button" class="btn sm" onclick="relaySheet(\'' + esc(p.name) + '\')">' + icon("edit") + esc(t("edit")) + '</button><button type="button" class="btn sm danger" onclick="delRelay(\'' + esc(p.name) + '\')">' + icon("trash") + esc(t("del")) + "</button></div></div>" +
+  "</article>";
+}
+function routingCard() {
+  const head = '<div class="row wrap" style="align-items:flex-start"><div class="grow"><h2>' + esc(t("sTwo")) + '</h2><small class="sub">' + esc(t("routingSub")) + "</small></div></div>";
+  if (!DATA.locations.length) {
+    return '<div class="card section-gap">' + head + '<div class="empty" style="margin-top:12px"><span class="e-ico">' + icon("map") + "</span><b>" + esc(t("needServer")) + "</b><p>" + esc(t("noRoutesBody")) + '</p><button type="button" class="btn pri" onclick="addSheet()">' + icon("plus") + esc(t("add")) + "</button></div></div>";
+  }
+  const rows = DATA.locations.map((l, i) => {
+    const st = statusOf(l);
+    const opts = '<option value="direct"' + (l.via === "direct" ? " selected" : "") + ">" + esc(t("pickRelay")) + "</option>" +
+      DATA.peers.filter(p => p.relay).map(p => '<option value="' + esc(p.name) + '"' + (l.via === p.name ? " selected" : "") + ">" + esc(t("via") + " " + L(p) + (p.up ? "" : " · " + t("down"))) + "</option>").join("");
+    return '<div class="step"><span class="num">' + (i + 1) + "</span>" +
+      '<div class="grow"><b>' + flag(l) + " " + esc(L(l)) + '</b> <small class="mono ltr">' + esc(l.address) + "</small>" +
+      '<div class="row wrap gap8" style="justify-content:flex-start;margin-top:6px">' + chips(l.ports) + badge(st.key) + "</div></div>" +
+      '<select style="width:190px" aria-label="' + esc(t("via") + " " + L(l)) + '" onchange="setRoute(this,\'' + esc(l.name) + '\')">' + opts + "</select></div>";
+  }).join("");
+  return '<div class="card section-gap">' + head + '<div style="margin-top:10px">' + rows + "</div></div>";
+}
+function relaysPage() {
+  const rel = DATA.peers.filter(p => p.relay);
+  const head = '<div class="section-head"><div><span class="eyebrow">' + esc(t("relaysTitlePage")) + '</span><h2 style="margin-top:4px">' + esc(t("sOne")) + '</h2><small class="sub">' + esc(t("relaysSubPage")) + '</small></div><button type="button" class="btn pri" onclick="relaySheet()">' + icon("plus") + esc(t("addRelay")) + "</button></div>";
+  const grid = rel.length
+    ? '<div class="grid" style="margin-top:14px">' + rel.map(relayCard).join("") + "</div>"
+    : '<div class="empty" style="margin-top:14px"><span class="e-ico">' + icon("relays") + "</span><b>" + esc(t("noRelays")) + "</b><p>" + esc(t("noRelaysBody")) + '</p><button type="button" class="btn pri" onclick="relaySheet()">' + icon("plus") + esc(t("addRelay")) + "</button></div>";
+  return head + grid + routingCard() +
+    '<div class="card section-gap" id="speedCard">' + speedCardHtml() + "</div>";
+}
+function setRoute(sel, name) {
+  const l = locOf(name);
+  if (!l) return;
+  const via = sel.value;
+  sel.disabled = true;
+  setTimeout(() => {
+    l.via = via;
+    const p = peerOf(via);
+    if (p && p.up && l.base === "up" && (!l.seg || l.seg[1] == null)) {
+      const first = (DATA.locations.find(x => x.via === p.name && x.seg && x.seg[0] != null) || {}).seg;
+      l.seg = [first ? first[0] : Math.max(14, (p.ms || 60) - 44), Math.round(42 + (l.name.length * 5) % 20)];
+    }
+    draw();
+    toast(fmt(t("routeSaved"), { name: L(l), via: via === "direct" ? t("offState") : L(geo(via)) }));
+  }, 280);
+}
+function relaySheet(name) {
+  if (!DATA.peers.length) { toast(t("needServer"), true); addSheet(); return; }
+  const isNew = !name;
+  const p = peerOf(name) || DATA.peers[0];
+  const tags = [];
+  DATA.peers.forEach(x => { if (x.out && tags.indexOf(x.out) < 0) tags.push(x.out); });
+  const peerOpts = DATA.peers.map(x => '<option value="' + esc(x.name) + '"' + (x.name === p.name ? " selected" : "") + ">" + esc(L(x)) + " — " + esc(x.ip) + "</option>").join("");
+  let existing = "";
+  if (tags.length) {
+    const firstOpt = isNew ? t("newone") : (p.relay ? t("keep") : t("newone"));
+    existing = fSelect("kf", t("existing"), '<option value="">' + esc(firstOpt) + "</option>" + tags.map(x => '<option value="' + esc(x) + '">' + esc(x) + "</option>").join(""), isNew ? "" : t("keep"));
+  }
+  openSheet(sheetHead(isNew ? t("addRelay") : t("editRelay")) +
+    fSelect("rp", t("which"), peerOpts) + existing +
+    '<div class="field"><label for="kl">' + esc(t("cfg")) + '</label><textarea id="kl" class="ltr" spellcheck="false" placeholder="' + esc(t("cfgPh")) + '" aria-describedby="kl-err">' + esc(isNew ? "" : (p.relay || "")) + '</textarea><span class="err" id="kl-err" role="alert"></span><span class="hint">' + esc(t("linkBad")) + "</span></div>" +
+    '<div class="sheet-actions"><button type="button" class="btn" onclick="closeSheet()">' + esc(t("cancel")) + '</button><button type="button" class="btn pri" id="relayBtn" onclick="saveRelay(this)">' + icon("check") + esc(t("save")) + "</button></div>");
+}
+async function saveRelay(btn) {
+  const p = peerOf($("rp").value);
+  if (!p) return;
+  const from = $("kf") ? $("kf").value : "";
+  const link = $("kl").value.trim();
+  if (!from) {
+    const looksJson = link.charAt(0) === "{" && link.charAt(link.length - 1) === "}";
+    if (!/^vless:\/\/[^\s]+$/i.test(link) && !looksJson) { setErr("kl", t("linkBad")); $("kl").focus(); return; }
+  }
+  btn.disabled = true;
+  await sleep(460);
+  p.relay = from
+    ? "vless://" + p.out + "-" + from + "@" + p.ip + ":443?security=reality&sni=" + p.name + ".mmd-tun.net&fp=chrome&type=tcp&flow=xtls-rprx-vision#" + p.name
+    : link;
+  p.out = from || p.out || (p.name + "-main");
+  p.up = true;
+  p.ms = Math.round(54 + Math.random() * 22);
+  if (!p.load) p.load = 36;
+  DATA.locations.forEach(l => {
+    if (l.via === p.name && (!l.seg || l.seg[1] == null)) l.seg = [Math.max(14, p.ms - 42), 46];
+  });
+  DATA.speed.rows = []; DATA.speed.done = false;
+  closeSheet(); draw();
+  toast(fmt(t("relaySaved"), { name: L(p) }));
+}
+async function delRelay(name) {
+  const p = peerOf(name);
+  if (!p) return;
+  confirmSheet(t("delRelayQ"), fmt(t("delRelayBody"), { name: L(p) }), async btn => {
+    btn.disabled = true;
+    await sleep(420);
+    const idx = DATA.peers.indexOf(p);
+    if (idx >= 0) DATA.peers.splice(idx, 1);
+    DATA.locations.forEach(l => { if (l.via === p.name) l.via = "direct"; });
+    DATA.speed.rows = []; DATA.speed.done = false;
+    closeSheet(); draw();
+    toast(fmt(t("relayDeleted"), { name: L(p) }));
+  });
+}
+
+/* ============ 22. Speed test ============ */
+let speedRun = 0;
+function speedCardHtml() {
+  const head = '<div class="row wrap" style="align-items:flex-start"><div class="grow"><h2>' + esc(t("speedTitle")) + '</h2><small class="sub">' + esc(t("speedSub")) + "</small></div>" +
+    '<button type="button" class="btn ' + (DATA.speed.running ? "" : "pri") + '" id="speedBtn" onclick="startSpeed()"' + (DATA.speed.running || !DATA.peers.length ? " disabled" : "") + ">" + icon(DATA.speed.running ? "activity" : "play") + esc(DATA.speed.running ? t("speedRunning") + "…" : t("start")) + "</button></div>";
+  if (!DATA.peers.length) {
+    return head + '<div class="empty" style="margin-top:12px"><span class="e-ico">' + icon("zap") + "</span><b>" + esc(t("noRelays")) + "</b><p>" + esc(t("noRelaysBody")) + '</p><button type="button" class="btn pri" onclick="addSheet()">' + icon("plus") + esc(t("addRelay")) + "</button></div>";
+  }
+  if (!DATA.speed.rows.length) {
+    return head + '<div class="empty" style="margin-top:12px"><span class="e-ico">' + icon("zap") + "</span><b>" + esc(t("speedEmpty")) + "</b><p>" + esc(t("speedEmptyBody")) + "</p></div>";
+  }
+  const rows = DATA.speed.rows;
+  let best = null;
+  if (DATA.speed.done) rows.forEach(r => { if (r.down != null && (!best || r.down > best.down)) best = r; });
+  const body = rows.map(r => {
+    const g = geo(r.name);
+    let val, fill = 0, barCls = "blue";
+    if (r.state === "testing") { val = '<span class="badge warn"><i class="dot pulse"></i>' + esc(t("testing")) + "…</span>"; fill = 52; barCls = "warn"; }
+    else if (r.state === "fail") { val = '<span class="badge bad">' + esc(t("failtest")) + "</span>"; fill = 0; barCls = "bad"; }
+    else if (r.state === "done") { val = '<span class="mono ltr" style="font-size:10.5px;color:var(--muted);line-height:1.6;display:inline-block">↓ ' + r.down.toFixed(1) + " · ↑ " + r.up.toFixed(1) + " Mbps<br>" + r.ms + " ms</span>"; fill = clamp(r.down / 110 * 100, 5, 100); barCls = ""; }
+    else { val = '<span class="badge mu">' + esc(t("none")) + "</span>"; }
+    return '<div class="step"><div class="grow"><div class="row wrap gap8" style="justify-content:flex-start"><b>' + flag(g) + " " + esc(L(g)) + "</b>" + (best && best.name === r.name ? '<span class="badge ok">' + icon("zap") + " " + esc(t("fastest")) + "</span>" : "") + '</div><span class="bar ' + barCls + '" style="margin-top:7px" aria-hidden="true"><i style="width:' + fill + '%"></i></span></div><div style="flex:none;text-align:end;min-width:98px">' + val + "</div></div>";
+  }).join("");
+  const active = DATA.speed.running && DATA.speed.active ? '<p class="sub" style="margin-top:6px">' + esc(t("speedNow")) + ": " + esc(DATA.speed.active) + "…</p>" : "";
+  return head + active + '<div style="margin-top:10px">' + body + "</div>";
+}
+function renderSpeedCard() {
+  const el = $("speedCard");
+  if (el) el.innerHTML = speedCardHtml();
+}
+async function startSpeed() {
+  if (DATA.speed.running) return;
+  if (!DATA.peers.length) { toast(t("needServer"), true); return; }
+  if (tab !== "relays") { go("relays"); await sleep(60); }
+  const run = ++speedRun;
+  DATA.speed.running = true; DATA.speed.done = false; DATA.speed.active = "";
+  DATA.speed.rows = DATA.peers.map(p => ({ name: p.name, down: null, up: null, ms: null, state: "idle" }));
+  renderSpeedCard();
+  for (let i = 0; i < DATA.speed.rows.length; i++) {
+    if (run !== speedRun) return;
+    const row = DATA.speed.rows[i], p = peerOf(row.name);
+    if (!p) continue;
+    DATA.speed.active = L(p);
+    if (!p.up) {
+      row.state = "fail"; renderSpeedCard();
+      await sleep(260);
+      continue;
+    }
+    row.state = "testing"; renderSpeedCard();
+    await sleep(700);
+    if (run !== speedRun) return;
+    const base = 118 - (p.ms || 70) * 0.58 + (p.load > 101 ? -16 : 5) + (Math.random() * 8 - 4);
+    row.down = Math.round(Math.max(18, base) * 10) / 10;
+    row.up = Math.round((row.down * 0.4 + Math.random() * 3) * 10) / 10;
+    row.ms = Math.round((p.ms || 60) + Math.random() * 6 - 2);
+    row.state = "done"; DATA.speed.active = "";
+    renderSpeedCard();
+    await sleep(200);
+  }
+  if (run !== speedRun) return;
+  DATA.speed.running = false; DATA.speed.done = true; DATA.speed.active = "";
+  renderSpeedCard();
+  toast(t("speedDone"));
+}
+
+/* ============ 23. Settings page ============ */
+function xuiCard() {
+  if (DATA.xui.installed) return "";
+  return '<div class="card"><div class="row"><h2>' + esc(t("xuiTitle")) + '</h2><span class="badge bad">x-ui</span></div>' +
+    '<p class="sub" style="margin-top:6px;line-height:1.8">' + esc(t("xuiMissing")) + "</p>" +
+    '<button type="button" class="btn pri w" id="ib" style="margin-top:12px" onclick="installXui(this)">' + icon("download") + esc(t("installXui")) + "</button>" +
+    '<p id="ist" class="sub" style="margin-top:8px"></p><pre id="log"></pre></div>';
+}
+async function installXui(btn) {
+  btn.disabled = true;
+  if ($("ist")) $("ist").textContent = t("installing");
+  if ($("log")) $("log").textContent = "$ install x-ui …";
+  await sleep(1400);
+  DATA.xui.installed = true;
+  draw(); toast(t("ok"));
+}
+function settingsPage() {
+  const xui = (DATA.xui.installed && DATA.xui.creds)
+    ? '<div class="card"><div class="row"><h2>' + esc(t("xuiTitle")) + '</h2><span class="badge ok"><i class="dot pulse"></i>x-ui</span></div>' +
+      '<p class="sub" style="margin-top:4px">' + esc(t("secretNote")) + '</p><pre id="cr">' + esc(DATA.xui.creds) + '</pre>' +
+      '<div class="row wrap" style="margin-top:10px"><span class="sub">' + esc(t("xuiTitle")) + '</span><button type="button" class="btn sm" onclick="copyText(\'cr\')">' + icon("copy") + esc(t("copy")) + "</button></div></div>"
+    : "";
+  return '<div class="section-head" style="margin-bottom:14px"><div><span class="eyebrow">gretun · ' + esc(DATA.version) + '</span><h2 style="margin-top:4px">' + esc(t("settingsTitle")) + '</h2><small class="sub">' + esc(t("settingsSub")) + "</small></div></div>" +
+    '<div class="grid">' +
+      xui +
+      '<div class="card"><h2>' + esc(t("iran2Title")) + '</h2><p class="sub" style="margin-top:4px;line-height:1.9">' + esc(t("iran2Body")) + "</p>" +
+        fInput("oi", t("otherIp"), { value: DATA.other, hint: t("iran2Bad") }) +
+        '<div class="row wrap" style="margin-top:12px"><button type="button" class="btn" id="ir2Btn" onclick="exportIran2(this)">' + icon("terminal") + esc(t("exportCode")) + '</button><button type="button" class="btn sm" id="ir2Copy" onclick="copyText(\'oe\')" hidden>' + icon("copy") + esc(t("copy")) + "</button></div>" +
+        '<pre id="oe"></pre></div>' +
+      '<div class="card"><h2>' + esc(t("dnsTitle")) + "</h2>" +
+        fInput("dt", t("token"), { type: "password", ltr: false, ph: "cf_…" }) +
+        fInput("dz", t("zone"), { ph: "mmd-tun.net" }) +
+        fInput("dn", t("record"), { ph: "de.mmd-tun.net" }) +
+        '<button type="button" class="btn w" style="margin-top:14px" id="dnsBtn" onclick="saveDns(this)">' + icon("check") + esc(t("save")) + "</button></div>" +
+      '<form class="card" onsubmit="changePass(event)" novalidate><h2>' + esc(t("passTitle")) + '</h2><p class="sub" style="margin-top:4px;line-height:1.9">' + esc(t("passHint")) + "</p>" +
+        fInput("np", t("newPass"), { type: "password", ltr: false, auto: "new-password" }) +
+        '<button type="submit" class="btn w" style="margin-top:14px" id="passBtn">' + icon("lock") + esc(t("save")) + "</button>" +
+        '<button type="button" class="btn w ghost" style="margin-top:8px" onclick="certSheet()">' + icon("download") + esc(t("cert")) + "</button>" +
+        '<p class="sub" style="margin-top:10px;line-height:1.8">' + esc(t("certHint")) + "</p></form>" +
+      '<div class="card"><h2>' + esc(t("appearanceTitle")) + "</h2>" +
+        '<div style="margin-top:10px">' +
+          '<div class="setting-row"><div><b>' + esc(t("themeRow")) + "</b><small>" + esc(t("themeRowSub")) + '</small></div><button type="button" role="switch" aria-checked="' + (theme === "light") + '" aria-label="' + esc(t("themeRow")) + '" class="switch' + (theme === "light" ? " on" : "") + '" onclick="toggleTheme()"><i></i></button></div>' +
+          '<div class="setting-row"><div><b>' + esc(t("langRow")) + "</b><small>" + esc(t("langRowSub")) + '</small></div><button type="button" class="btn sm" onclick="toggleLang()">' + icon("globe") + (lang === "fa" ? "English" : "فارسی") + "</button></div>" +
+          '<div class="setting-row"><div><b>' + esc(t("restart")) + "</b><small>" + esc(t("rebuildBody")) + '</small></div><button type="button" class="btn sm" id="restartBtn" onclick="restartTunnels(this)">' + icon("refresh") + esc(t("restart")) + "</button></div>" +
+          '<div class="setting-row"><div><b>' + esc(t("logout")) + "</b><small>" + esc(t("logoutSub")) + '</small></div><button type="button" class="btn sm danger" onclick="logout()">' + icon("lock") + esc(t("logout")) + "</button></div>" +
+        "</div>" +
+        '<p class="sub" style="margin-top:12px;line-height:1.8">' + esc(t("electronNote")) + "</p></div>" +
+    "</div>" + (DATA.xui.installed ? "" : '<div style="margin-top:14px">' + xuiCard() + "</div>");
+}
+async function exportIran2(btn) {
+  const ip = $("oi").value.trim();
+  if (!RE_IP.test(ip)) { setErr("oi", t("iran2Bad")); $("oi").focus(); return; }
+  setErr("oi", "");
+  btn.disabled = true;
+  await sleep(520);
+  const code = btoa(JSON.stringify({ v: 1, mesh: "gretun", iran2: ip, hub: DATA.ip, peers: DATA.peers.map(p => p.name), ts: 1798400000 })).replace(/=+$/, "");
+  $("oe").textContent = "gretun://join/" + code + "\n# iran2=" + ip + " · relays=" + DATA.peers.length;
+  $("ir2Copy").hidden = false;
+  DATA.other = ip;
+  btn.disabled = false;
+  toast(t("codeReady"));
+}
+async function saveDns(btn) {
+  const dt = $("dt").value.trim(), dz = $("dz").value.trim(), dn = $("dn").value.trim();
+  let ok = true, first = null;
+  const fail = (id) => { setErr(id, t("dnsBad")); ok = false; if (!first) first = id; };
+  if (!dt) fail("dt");
+  if (!dz) fail("dz"); else if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(dz)) fail("dz");
+  if (!dn) fail("dn"); else if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(dn)) fail("dn");
+  if (!ok) { if (first && $(first)) $(first).focus(); return; }
+  setErr("dt", ""); setErr("dz", ""); setErr("dn", "");
+  btn.disabled = true;
+  await sleep(480);
+  btn.disabled = false;
+  toast(t("dnsSaved"));
+}
+async function changePass(e) {
+  if (e) e.preventDefault();
+  const np = $("np");
+  if (!np) return;
+  if (np.value.length < 10) { setErr("np", t("passShort")); np.focus(); return; }
+  setErr("np", "");
+  const btn = $("passBtn");
+  if (btn) btn.disabled = true;
+  await sleep(460);
+  np.value = "";
+  if (btn) btn.disabled = false;
+  toast(t("passSaved"));
+}
+async function restartTunnels(btn) {
+  const old = btn.innerHTML;
+  btn.disabled = true; btn.textContent = t("wait");
+  await sleep(850);
+  btn.disabled = false; btn.innerHTML = old;
+  toast(t("restarted"));
+}
+
+/* ============ 24. Shell, events, boot ============ */
+const pages = { map: mapPage, servers: serversPage, relays: relaysPage, settings: settingsPage };
+
+$("veil").addEventListener("click", e => { if (e.target.id === "veil") closeSheet(); });
+document.addEventListener("keydown", e => {
+  const veil = $("veil");
+  if (!veil || veil.hidden) return;
+  if (e.key === "Escape") { e.preventDefault(); closeSheet(); return; }
+  if (e.key === "Tab") {
+    const f = Array.prototype.slice.call($("sheet").querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')).filter(el => el.offsetParent !== null);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !$("sheet").contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+});
+
+function boot() {
+  draw();
+  setInterval(tickLive, 1800);
+  setInterval(tickClock, 15000);
+  setTimeout(() => { booting = false; draw(); }, 620);
+}
+
+/* ============ live data: everything below talks to the gretun server ============ */
+const S_ = (k, fa, en) => { T.fa[k] = fa; T.en[k] = en; };
+S_("electronNote", "", "");
+S_("legendWarn", "تأخیر بالا", "High latency");
+S_("railNote", "عدد روی خط، پینگ تانلِ واسطه است. خط قرمز یعنی آن تانل قطع است.", "The number on a line is the relay tunnel ping. A red line means that tunnel is down.");
+S_("lead", "هر خط یک تانل است: ایران، واسطه، مقصد. تانلی که قرمز شد، مشکل همان‌جاست.", "Each line is a tunnel: Iran, relay, exit. A red line shows where the problem is.");
+S_("routesSub", "ایران ← واسطه ← خروجی؛ عدد روی خط، پینگ تانل واسطه است.", "Iran → relay → exit; the number is the relay tunnel ping.");
+S_("load", "سهم ترافیک", "Traffic share");
+S_("total", "تأخیر تا واسطه", "Delay to relay");
+S_("certHint", "برای ذخیرهٔ رمز در کروم، یا SSL دامنه بگیرید یا این گواهی را نصب کنید.", "To save the password in Chrome, get a domain SSL or install this certificate.");
+S_("sslTitle", "SSL دامنه", "Domain SSL");
+S_("sslBody", "گواهی معتبر برای پنل. با توکن کلادفلر (Edit zone DNS) رکورد هم ساخته می‌شود و پورت ۸۰ لازم نیست.", "Trusted certificate. With a Cloudflare token (Edit zone DNS) the record is created and port 80 is not needed.");
+S_("sslDomain", "دامنهٔ پنل", "Panel domain");
+S_("sslGet", "گرفتن SSL", "Get SSL");
+S_("sslDone", "چند ثانیه صبر کنید و پنل را از این آدرس باز کنید:", "Wait a few seconds, then open the panel here:");
+S_("slowPing", "تأخیر تانل بالاست", "High tunnel latency");
+S_("overall", "سرعت کل سرور", "Overall speed");
+S_("avgWin", "میانگین بازه", "Average");
+
+Object.assign(DATA, { logged: false, version: "", ip: "", other: "", peers: [], locations: [], history: { down: [0, 0], up: [0, 0] },
+  rate: { down: 0, up: 0 }, live: { ms: 0, series: [0, 0] }, xui: { installed: true, creds: "" }, metrics: { cpu: 0, mem: 0, disk: 0 },
+  speed: { running: false, done: false, rows: [], active: "" } });
+
+async function api(a, d) {
+  const r = await fetch("api/" + a, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d || {}) });
+  const j = await r.json();
+  if (r.status === 401 && a !== "login") { DATA.logged = false; closeSheet(); draw(); }
+  if (!r.ok) throw Error(j.error || r.status);
+  return j;
+}
+/* ask before disabling other inbounds that use the same ports */
+async function call(a, d) {
+  let j = await api(a, d);
+  if (j.clash) {
+    if (!confirm((lang === "fa" ? "این پورت‌ها در x-ui استفاده شده‌اند. غیرفعال شوند؟ " : "These ports are used in x-ui. Disable them? ") + j.clash)) throw Error(t("cancel"));
+    j = await api(a, Object.assign({}, d, { replace: true }));
+  }
+  return j;
+}
+async function act(btn, fn) {
+  if (btn) btn.disabled = true;
+  try { await fn(); }
+  catch (e) { toast(e.message, true); }
+  finally { if (btn) btn.disabled = false; }
+}
+
+const FLAGS = { tr: "🇹🇷", de: "🇩🇪", nl: "🇳🇱", us: "🇺🇸", usa: "🇺🇸", fi: "🇫🇮", fr: "🇫🇷", gb: "🇬🇧", uk: "🇬🇧", it: "🇮🇹", es: "🇪🇸", at: "🇦🇹", se: "🇸🇪", pl: "🇵🇱", ru: "🇷🇺", ae: "🇦🇪", am: "🇦🇲", ca: "🇨🇦", jp: "🇯🇵", ch: "🇨🇭", germany: "🇩🇪", turkey: "🇹🇷", finland: "🇫🇮", france: "🇫🇷" };
+const flagFor = n => FLAGS[n.split(/[-0-9]/)[0]] || "🌐";
+let lastBytes = null, win = 120, traffic = null;
+try { win = +localStorage.getItem("gretun.win") || 120; } catch (e) {}
+
+function apply(s) {
+  const total = s.peers.reduce((a, p) => a + p.rx + p.tx, 0);
+  DATA.version = s.version; DATA.ip = s.ip; DATA.other = s.other; DATA.xui = s.xui; DATA.metrics = s.metrics;
+  DATA.peers = s.peers.map(p => ({ name: p.name, fa: p.name, en: p.name, flag: flagFor(p.name), ip: p.ip, up: p.up,
+    ms: p.ms == null ? null : Math.round(p.ms), load: total ? Math.round((p.rx + p.tx) * 100 / total) : 0, rx: p.rx, tx: p.tx,
+    out: "gt-out-" + p.name, hasOut: p.out, relay: p.relay ? "set" : "" }));
+  const dt = lastBytes ? s.time - lastBytes.time : 0;
+  const bytes = {};
+  DATA.locations = s.locations.map(l => {
+    bytes[l.name] = l.bytes;
+    const p = peerOf(l.via);
+    const old = lastBytes && lastBytes.map[l.name];
+    const slow = p && p.ms > 400;
+    return { name: l.name, fa: l.name, en: l.name, flag: flagFor(l.name), address: l.address, via: l.via, ports: l.ports,
+      traffic: dt > 0 && old != null ? Math.max(0, l.bytes - old) / dt / 1048576 : 0,
+      seg: [p ? p.ms : null, null], base: slow ? "warn" : "up", reason: slow ? { fa: T.fa.slowPing, en: T.en.slowPing } : null };
+  });
+  lastBytes = { time: s.time, map: bytes };
+  const pings = DATA.peers.filter(p => p.up && p.ms != null).map(p => p.ms);
+  const avg = pings.length ? Math.round(pings.reduce((a, b) => a + b, 0) / pings.length) : 0;
+  DATA.live.ms = avg; DATA.live.series = DATA.live.series.concat(avg).slice(-12);
+}
+async function loadTraffic() {
+  traffic = await api("traffic", { window: win });
+  const pts = traffic.points.slice(-12);
+  DATA.rate = { down: traffic.down / 1048576, up: traffic.up / 1048576 };
+  DATA.history = { down: pts.length > 1 ? pts.map(p => p[1] / 1048576) : [0, 0], up: pts.length > 1 ? pts.map(p => p[0] / 1048576) : [0, 0] };
+}
+async function load() {
+  apply(await api("state"));
+  await loadTraffic();
+}
+/* refresh in place; never redraw under an open sheet or a focused control */
+async function refresh(calm) {
+  try { await load(); } catch (e) { return; }
+  const a = document.activeElement;
+  const busy = !$("veil").hidden || (a && $("app").contains(a) && a !== $("app"));
+  if (calm && busy) return;
+  document.body.classList.toggle("calm", !!calm);
+  draw();
+}
+tickLive = function () { if (DATA.logged && (tab === "map" || tab === "servers") && !document.hidden) refresh(true); };
+
+loginView = function () {
+  return '<div class="login"><form class="card login-card" method="post" action="#" onsubmit="doLogin(event)">' +
+    '<div class="login-brand"><span class="brand-mark">' + icon("relays") + '</span><h1>gretun</h1><p>' + esc(t("loginTitle")) + "</p></div>" +
+    '<div class="field"><label for="lu">' + esc(t("loginUser")) + '</label><input id="lu" name="username" class="ltr" autocomplete="username" value="admin" readonly></div>' +
+    '<div class="field"><label for="lp">' + esc(t("loginPass")) + '</label><input id="lp" name="password" type="password" autocomplete="current-password" required><span class="err" id="lp-err" role="alert"></span></div>' +
+    '<button type="submit" class="btn pri w" id="loginBtn" style="margin-top:16px">' + icon("lock") + esc(t("loginBtn")) + "</button>" +
+    '<div class="login-foot"><button type="button" class="btn sm ghost" onclick="certSheet()">' + icon("download") + esc(t("cert")) + "</button></div></form></div>";
+};
+doLogin = async function (e) {
+  if (e) e.preventDefault();
+  const btn = $("loginBtn");
+  await act(btn, async () => { await api("login", { password: $("lp").value }); DATA.logged = true; booting = false; tab = "map"; await refresh(); });
+};
+logout = async function () { try { await api("logout"); } catch (e) {} DATA.logged = false; tab = "map"; closeSheet(); draw(); };
+certSheet = function () { location.href = "gretun.crt"; };
+
+/* servers */
+savePorts = async function (btn, name) {
+  const r = parsePorts($("wp").value);
+  if (!r.ok) { setErr("wp", t("portsBad")); return; }
+  const l = locOf(name), s = servers().find(x => x.name === name);
+  const d = l ? { name: l.name, address: l.address, via: l.via } : { name: s.name, address: s.ip, via: "direct" };
+  await act(btn, async () => { await call("location", Object.assign(d, { ports: r.ports.join(",") })).catch(e => { if (!r.ports.length) return api("delete", { name: d.name }); throw e; }); closeSheet(); await refresh(); toast(fmt(t("portsSaved"), { name })); });
+};
+delServer = function (name) {
+  const s = servers().find(x => x.name === name);
+  if (!s) return;
+  confirmSheet(t("delServerQ"), fmt(t("delServerBody"), { name }), async btn => {
+    await act(btn, async () => { await api("delserver", { name: s.peer ? s.peer.name : "", ip: s.ip }); closeSheet(); await refresh(); toast(fmt(t("serverGone"), { name })); });
+  });
+};
+const showResult = text => openSheet(sheetHead(t("manualTitle")) + "<pre id=\"res\">" + esc(text) + '</pre><div class="sheet-actions"><button type="button" class="btn" onclick="copyText(\'res\')">' + icon("copy") + esc(t("copy")) + '</button><button type="button" class="btn pri" onclick="closeSheet()">' + esc(t("ok")) + "</button></div>");
+const sshData = () => ({ ssh_user: $("su").value.trim() || "root", ssh_pass: $("sp_").value, ssh_port: $("so").value.trim() || "22" });
+doDeploy = async function (btn, name) {
+  if (!$("sp_").value) { setErr("sp_", t("sshPass")); return; }
+  const old = btn.innerHTML; btn.textContent = t("building");
+  await act(btn, async () => { const j = await api("deploy", Object.assign({ name }, sshData())); closeSheet(); await refresh(); if (j.text) showResult(j.text); });
+  btn.innerHTML = old;
+};
+createTunnel = async function (btn) {
+  const name = $("rn").value.trim().toLowerCase(), ip = $("ri").value.trim(), ssh = sshData(), pr = parsePorts($("wp").value);
+  let ok = true;
+  if (!RE_NAME.test(name)) { setErr("rn", t("nameBad")); ok = false; }
+  if (!RE_IP.test(ip)) { setErr("ri", t("ipBad")); ok = false; }
+  if (!validPort(ssh.ssh_port)) { setErr("so", t("portsBad")); ok = false; }
+  if (!pr.ok) { setErr("wp", t("portsBad")); ok = false; }
+  if (!ok) return;
+  const old = btn.innerHTML; btn.textContent = t("building");
+  await act(btn, async () => {
+    const have = DATA.peers.find(p => p.name === name && p.ip === ip);
+    let j = {};
+    if (!have) j = await api("relay", Object.assign({ name, ip }, ssh));
+    else if (ssh.ssh_pass) j = await api("deploy", Object.assign({ name }, ssh));
+    if (pr.ports.length) {
+      const l = locOf(name);
+      await call("location", { name, address: ip, ports: pr.ports.join(","), via: l ? l.via : "direct" });
+    }
+    if (!ssh.ssh_pass && !have) j = await api("commands");
+    closeSheet(); await refresh(); toast(fmt(t("created"), { name })); if (j.text) showResult(j.text);
+  });
+  btn.innerHTML = old;
+};
+
+/* relays */
+setRoute = async function (sel, name) {
+  const via = sel.value;
+  sel.blur();
+  await act(sel, async () => { await call("route", { name, via }); await refresh(); toast(fmt(t("routeSaved"), { name, via: via === "direct" ? t("offState") : via })); });
+};
+relaySheet = async function (name) {
+  if (!DATA.peers.length) { toast(t("needServer"), true); addSheet(); return; }
+  let tags = [];
+  try { tags = (await api("outbounds")).tags; } catch (e) {}
+  const p = peerOf(name) || DATA.peers[0];
+  openSheet(sheetHead(name ? t("editRelay") : t("addRelay")) +
+    fSelect("rp", t("which"), DATA.peers.map(x => '<option value="' + esc(x.name) + '"' + (x.name === p.name ? " selected" : "") + ">" + esc(x.name) + " — " + esc(x.ip) + "</option>").join("")) +
+    (tags.length || p.hasOut ? fSelect("kf", t("existing"), '<option value="">' + esc(p.hasOut ? t("keep") : t("newone")) + "</option>" + tags.map(x => "<option>" + esc(x) + "</option>").join("")) : "") +
+    '<div class="field"><label for="kl">' + esc(t("cfg")) + '</label><textarea id="kl" class="ltr" spellcheck="false" placeholder="vless://…"></textarea><span class="err" id="kl-err" role="alert"></span></div>' +
+    '<div class="sheet-actions"><button type="button" class="btn" onclick="closeSheet()">' + esc(t("cancel")) + '</button><button type="button" class="btn pri" onclick="saveRelay(this)">' + icon("check") + esc(t("save")) + "</button></div>");
+};
+saveRelay = async function (btn) {
+  const name = $("rp").value;
+  await act(btn, async () => { await call("via", { name, link: $("kl").value.trim(), from: $("kf") ? $("kf").value : "" }); closeSheet(); await refresh(); toast(fmt(t("relaySaved"), { name })); });
+};
+delRelay = function (name) {
+  confirmSheet(t("delRelayQ"), fmt(t("delRelayBody"), { name }), async btn => {
+    await act(btn, async () => { await call("relay_del", { name }); closeSheet(); await refresh(); toast(fmt(t("relayDeleted"), { name })); });
+  });
+};
+
+/* speed test */
+let speedPolling = false;
+async function pollSpeed() {
+  let x;
+  try { x = await api("speed"); } catch (e) { speedPolling = false; return; }
+  DATA.speed = { running: x.running, done: !x.running && x.rows.length > 0, active: x.now,
+    rows: x.rows.map(r => ({ name: r.name, down: r.down, up: r.up, ms: r.ms, state: r.ms == null ? "fail" : "done" }))
+      .concat(x.running && x.now ? [{ name: x.now, state: "testing" }] : []) };
+  renderSpeedCard();
+  if (x.error) toast(x.error, true);
+  if (x.running) setTimeout(pollSpeed, 2000); else speedPolling = false;
+}
+startSpeed = async function () {
+  if (tab !== "relays") go("relays");
+  try { await api("speed_start"); } catch (e) { toast(e.message, true); return; }
+  if (!speedPolling) { speedPolling = true; pollSpeed(); }
+};
+
+/* settings */
+installXui = async function (btn) {
+  await act(btn, async () => { await api("xui_install"); });
+  const step = async () => {
+    let x; try { x = await api("xui_log"); } catch (e) { return; }
+    if ($("log")) $("log").textContent = x.log;
+    if ($("ist")) $("ist").textContent = x.running ? t("installing") : x.failed ? "✗" : "";
+    if (x.running) setTimeout(step, 3000); else if (x.installed) refresh();
+  };
+  step();
+};
+exportIran2 = async function (btn) {
+  const ip = $("oi").value.trim();
+  if (!RE_IP.test(ip)) { setErr("oi", t("iran2Bad")); return; }
+  await act(btn, async () => { const j = await api("iran2", { ip }); $("oe").textContent = j.text; $("ir2Copy").hidden = false; DATA.other = ip; toast(t("codeReady")); });
+};
+saveDns = async function (btn) {
+  await act(btn, async () => { await api("dns", { token: $("dt").value.trim(), zone: $("dz").value.trim(), name: $("dn").value.trim() }); toast(t("dnsSaved")); });
+};
+changePass = async function (e) {
+  if (e) e.preventDefault();
+  if ($("np").value.length < 10) { setErr("np", t("passShort")); return; }
+  await act($("passBtn"), async () => { await api("password", { password: $("np").value }); $("np").value = ""; toast(t("passSaved")); });
+};
+restartTunnels = async function (btn) { await act(btn, async () => { await api("restart"); toast(t("restarted")); }); };
+async function getSsl(btn) {
+  const domain = $("sd").value.trim();
+  if (!domain) { setErr("sd", t("sslDomain")); return; }
+  await act(btn, async () => {
+    const j = await api("ssl", { domain, token: $("st").value.trim() });
+    openSheet(sheetHead(t("sslTitle"), t("sslDone")) + "<pre>" + esc(j.text) + '</pre><div class="sheet-actions"><a class="btn pri" href="' + esc(j.text) + '">OK</a></div>');
+  });
+}
+
+/* the interface chart, counted like the x-ui overview */
+const bytes = n => { const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return n.toFixed(i ? 2 : 0) + " " + u[i]; };
+function chartCard() {
+  if (!traffic) return "";
+  const p = traffic.points, W = 600, H = 160, max = Math.max(1024, ...p.flat()) * 1.1, n = p.length;
+  const xy = (v, i) => [n < 2 ? W : i * W / (n - 1), H - 4 - v / max * (H - 12)];
+  const line = (k, c) => n < 2 ? "" : '<polyline points="' + p.map((r, i) => xy(r[k], i).join(",")).join(" ") + '" fill="none" stroke="var(' + c + ')" stroke-width="1.6" vector-effect="non-scaling-stroke"/>';
+  return '<div class="card section-gap"><div class="row wrap"><h2>' + esc(t("overall")) + '</h2><select style="width:auto" aria-label="' + esc(t("overall")) + '" onchange="setWin(this)">' +
+    [[120, "2m"], [600, "10m"], [3600, "1h"]].map(o => '<option value="' + o[0] + '"' + (o[0] === win ? " selected" : "") + ">" + o[1] + "</option>").join("") + "</select></div>" +
+    '<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" style="width:100%;height:160px;direction:ltr;margin-top:10px">' + line(1, "--info") + line(0, "--accent") + "</svg>" +
+    '<div class="row wrap"><small class="sub">' + esc(t("sent")) + ' <b class="mono ltr">' + bytes(traffic.sent) + '</b></small><small class="sub">' + esc(t("received")) + ' <b class="mono ltr">' + bytes(traffic.received) +
+    '</b></small><small class="sub">' + esc(t("avgWin")) + ' <b class="mono ltr">↑ ' + bytes(traffic.avg_up) + "/s ↓ " + bytes(traffic.avg_down) + "/s</b></small></div></div>";
+}
+async function setWin(sel) { win = +sel.value; try { localStorage.setItem("gretun.win", win); } catch (e) {} sel.blur(); await refresh(true); }
+
+const mapOrig = pages.map, settingsOrig = pages.settings;
+pages.map = () => (DATA.xui.installed ? "" : xuiCard()) + mapOrig() + chartCard();
+pages.settings = () => settingsOrig() + '<div class="card section-gap"><h2>' + esc(t("sslTitle")) + '</h2><p class="sub" style="margin-top:4px;line-height:1.9">' + esc(t("sslBody")) + "</p>" +
+  fInput("sd", t("sslDomain"), { ph: "panel.example.com" }) + fInput("st", t("token"), { type: "password" }) +
+  '<button type="button" class="btn pri w" style="margin-top:14px" onclick="getSsl(this)">' + icon("lock") + esc(t("sslGet")) + "</button></div>";
+
+(async function start() {
+  draw();
+  try { await load(); DATA.logged = true; } catch (e) { DATA.logged = false; }
+  booting = false;
+  draw();
+  setInterval(tickLive, 5000);
+  setInterval(tickClock, 15000);
+  if (DATA.logged) { const x = await api("speed").catch(() => null); if (x && x.running) { speedPolling = true; pollSpeed(); } }
+})();
+</script>
+</body>
+</html>"""
 
 NAME_RE = r"[a-z0-9-]{1,12}"
 
@@ -1176,12 +2881,12 @@ def web_action(name, d):
     if name == "state":
         outs = with_outbound(cfg)
         return {"index": cfg["index"], "ip": cfg["irans"][cfg["index"] - 1],
-                "xui": xui_state(cfg), "other": cfg["irans"][2 - cfg["index"]],
+                "xui": xui_state(cfg), "locations": with_bytes(cfg["locations"]), "other": cfg["irans"][2 - cfg["index"]],
                 "version": VERSION, "metrics": metrics(), "time": time.time(),
                 "peers": [{"name": p["name"], "ip": p["ip"], "out": p["name"] in outs,
                            "relay": bool(p.get("relay") or p.get("link")) or any(
                                l["via"] == p["name"] for l in cfg["locations"]), **relay_stats(cfg, p)}
-                          for p in cfg["peers"]], "locations": cfg["locations"]}
+                          for p in cfg["peers"]]}
     if name == "xui_log":
         return xui_log()
     if name == "xui_install":
@@ -1410,6 +3115,19 @@ def xui_outbounds():
     finally:
         db.close()
     return [o for o in t.get("outbounds", []) if o.get("protocol") == "vless"]
+
+
+def with_bytes(locations):
+    """Each location with the traffic x-ui counted on its inbounds."""
+    used = {}
+    if os.path.exists(XUI_DB):
+        try:
+            db = sqlite3.connect(f"file:{XUI_DB}?mode=ro", uri=True)
+            used = dict(db.execute("SELECT port, up + down FROM inbounds WHERE enable"))
+            db.close()
+        except sqlite3.Error:
+            pass
+    return [dict(l, bytes=sum(used.get(p) or 0 for p in l["ports"])) for l in locations]
 
 
 def with_outbound(cfg):
