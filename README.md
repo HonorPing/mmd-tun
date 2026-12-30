@@ -45,6 +45,9 @@ They show up automatically in the menu and mini app, with their inbounds. Nothin
 ## Trusted SSL
 Mini app: Settings -> SSL (or menu **Mini App -> SSL certificate**). Give a domain and a Cloudflare DNS token; no port 80 needed.
 
+## Network optimisation
+Settings -> Network optimisation: enable BBR (with undo), test the MTU of each tunnel and apply it, or enable BBR on a foreign server over SSH.
+
 ## Notes
 - The mini app uses a self-signed certificate, so the browser shows a warning.
 - The export code contains your VLESS links. Keep it secret.

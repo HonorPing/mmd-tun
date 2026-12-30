@@ -4,7 +4,7 @@ import base64, collections, contextlib, hashlib, hmac, http.server, io, ipaddres
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "5.1.0"
+VERSION = "5.2.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -136,6 +136,8 @@ def up(cfg=None):
         sh("sysctl", "-w", f"net.ipv4.conf.{dev}.rp_filter=0")
         allow("-p", "gre", "-s", remote)
         allow("-i", dev)
+    if cfg.get("mtu"):
+        restore_mtu(cfg)
     if cfg.get("role") == "foreign":
         sh("ip", "addr", "replace", vip(cfg["id"]) + "/32", "dev", "lo")
 
@@ -2820,6 +2822,57 @@ pages.settings = () => settingsOrig() + '<div class="card section-gap"><h2>' + e
   fInput("sd", t("sslDomain"), { ph: "panel.example.com" }) + fInput("st", t("token"), { type: "password" }) +
   '<button type="button" class="btn pri w" style="margin-top:14px" onclick="getSsl(this)">' + icon("lock") + esc(t("sslGet")) + "</button></div>";
 
+/* network optimisation */
+S_("netTitle", "بهینه‌سازی شبکه", "Network optimisation");
+S_("netBody", "BBR و بافرهای بزرگ‌تر روی این سرور، و بهترین MTU برای هر تانل.", "BBR and larger buffers on this server, and the best MTU for each tunnel.");
+S_("netCc", "کنترل ازدحام", "Congestion control");
+S_("netOn", "فعال‌سازی BBR", "Enable BBR");
+S_("netOff", "برگشت به قبل", "Undo");
+S_("netProbe", "تست MTU", "Test MTU");
+S_("netProbing", "در حال تست، حدود نیم دقیقه…", "Testing, about half a minute…");
+S_("netNow", "فعلی", "Current");
+S_("netBest", "پیشنهادی", "Suggested");
+S_("netUnknown", "پینگ جواب نداد", "No ping reply");
+S_("netApplyMtu", "اعمال MTU پیشنهادی", "Apply suggested MTU");
+S_("netRemote", "فعال‌سازی BBR روی سرور خارج", "Enable BBR on a foreign server");
+S_("netRemoteBody", "سرعت دانلود بیشتر به تنظیم سرور خارج بستگی دارد. رمز ذخیره نمی‌شود.", "Download speed depends mostly on the foreign side. The password is not stored.");
+let net = null, probe = null;
+function netCard() {
+  const on = net && net.cc === "bbr";
+  const rows = (probe || (net ? net.tunnels : [])).map(x => '<div class="row wrap" style="padding:8px 0;border-top:1px solid var(--line)"><b class="mono">' + esc(x.name) + '</b><span class="sub">' + esc(t("netNow")) + ' <b class="mono">' + (x.mtu || "—") + "</b>" +
+    (probe ? "  ·  " + (x.best ? esc(t("netBest")) + ' <b class="mono">' + x.best + "</b>" : esc(t("netUnknown"))) : "") + "</span></div>").join("");
+  return '<div class="card section-gap"><h2>' + esc(t("netTitle")) + '</h2><p class="sub" style="margin-top:4px">' + esc(t("netBody")) + "</p>" +
+    (net ? '<p class="sub" style="margin-top:8px">' + esc(t("netCc")) + ': <b class="mono ltr">' + esc(net.cc || "?") + " / " + esc(net.qdisc || "?") + "</b></p>" : "") +
+    '<div class="row wrap" style="margin-top:12px;justify-content:flex-start;gap:8px"><button type="button" class="btn ' + (on ? "" : "pri") + '" onclick="netDo(this,\'net_apply\')">' + esc(t("netOn")) + "</button>" +
+    (net && net.tuned ? '<button type="button" class="btn" onclick="netDo(this,\'net_revert\')">' + esc(t("netOff")) + "</button>" : "") +
+    '<button type="button" class="btn" onclick="netTest(this)">' + esc(t("netProbe")) + "</button></div>" + '<div style="margin-top:10px">' + rows + "</div>" +
+    (probe && probe.some(x => x.best && x.best !== x.mtu) ? '<button type="button" class="btn pri w" style="margin-top:10px" onclick="netMtu(this)">' + esc(t("netApplyMtu")) + "</button>" : "") + (net && net.tunnels.some(x => x.mtu && x.mtu !== 1390) ? '<button type="button" class="btn w" style="margin-top:8px" onclick="netMtuReset(this)">MTU 1390</button>' : "") + "</div>" +
+    (DATA.peers.length ? '<div class="card section-gap"><h2>' + esc(t("netRemote")) + '</h2><p class="sub" style="margin-top:4px">' + esc(t("netRemoteBody")) + "</p>" +
+      fSelect("np_s", t("which"), DATA.peers.map(p => '<option value="' + esc(p.name) + '">' + esc(p.name) + " — " + esc(p.ip) + "</option>").join("")) +
+      fInput("np_u", t("sshUser"), { value: "root" }) + fInput("np_p", t("sshPass"), { type: "password" }) + fInput("np_o", t("sshPort"), { value: "22" }) +
+      '<button type="button" class="btn w" style="margin-top:12px" onclick="netRemote(this)">' + esc(t("netOn")) + "</button></div>" : "");
+}
+async function netDo(btn, what) { await act(btn, async () => { net = await api(what); draw(); toast(t("ok")); }); }
+async function netTest(btn) { btn.textContent = t("netProbing"); await act(btn, async () => { probe = (await api("net_probe")).rows; net = await api("net"); }); draw(); }
+async function netMtu(btn) {
+  const values = {};
+  probe.forEach(x => { if (x.best) values[x.name] = x.best; });
+  await act(btn, async () => { net = await api("net_mtu", { values }); probe = null; draw(); toast(t("ok")); });
+}
+async function netMtuReset(btn) {
+  const values = {};
+  net.tunnels.forEach(x => { values[x.name] = 1390; });
+  await act(btn, async () => { net = await api("net_mtu", { values }); probe = null; draw(); toast(t("ok")); });
+}
+async function netRemote(btn) {
+  if (!$("np_p").value) { setErr("np_p", t("sshPass")); return; }
+  await act(btn, async () => { const j = await api("net_remote", { name: $("np_s").value, ssh_user: $("np_u").value.trim(), ssh_pass: $("np_p").value, ssh_port: $("np_o").value.trim() }); $("np_p").value = ""; showResult(j.text); });
+}
+const settingsBase = pages.settings;
+pages.settings = () => settingsBase() + netCard();
+const goBase = go;
+go = function (x) { goBase(x); if (x === "settings") api("net").then(v => { net = v; if (tab === "settings" && $("veil").hidden && !$("app").contains(document.activeElement)) draw(); }).catch(() => {}); };
+
 (async function start() {
   draw();
   try { await load(); DATA.logged = true; } catch (e) { DATA.logged = false; }
@@ -2986,6 +3039,25 @@ def web_action(name, d):
         return {}
     if name == "speed":
         return speed_state()
+    if name == "net":
+        return net_status(cfg)
+    if name == "net_probe":
+        return {"rows": probe_all(cfg)}
+    if name == "net_mtu":
+        set_mtu(cfg, d.get("values") or {})
+        return net_status(cfg)
+    if name == "net_apply":
+        optimize()
+        return net_status(load())
+    if name == "net_revert":
+        optimize_revert()
+        return net_status(load())
+    if name == "net_remote":
+        peer = next((p for p in cfg["peers"] if p["name"] == text("name")), None)
+        if not peer:
+            raise ValueError("Server not found")
+        return {"text": optimize_remote(cfg, peer, text("ssh_user") or "root",
+                                        str(d.get("ssh_pass", "")), int(text("ssh_port") or 22))}
     if name == "ssl":
         if not cfg.get("web"):
             raise ValueError("Start the Mini App from the terminal first")
@@ -3270,6 +3342,144 @@ def ssl_menu(cfg):
     print("New panel link:", get_cert(cfg, domain, token))
 
 
+# ---------- network optimisation ----------
+SYSCTL_FILE = env("GT_SYSCTL", "/etc/sysctl.d/99-gretun-net.conf")
+TUNING = {
+    "net.core.default_qdisc": "fq",
+    "net.ipv4.tcp_congestion_control": "bbr",
+    "net.ipv4.tcp_mtu_probing": "1",
+    "net.ipv4.tcp_slow_start_after_idle": "0",
+    "net.ipv4.tcp_fastopen": "3",
+    "net.core.rmem_max": "16777216",
+    "net.core.wmem_max": "16777216",
+    "net.ipv4.tcp_rmem": "4096 87380 16777216",
+    "net.ipv4.tcp_wmem": "4096 65536 16777216",
+    "net.core.somaxconn": "4096",
+    "net.core.netdev_max_backlog": "16384",
+}
+
+
+def sysctl_get(key):
+    return " ".join(sh("sysctl", "-n", key).stdout.split())
+
+
+def optimize():
+    """Enable BBR and larger buffers, remembering the old values."""
+    sh("modprobe", "tcp_bbr")
+    if "bbr" not in sysctl_get("net.ipv4.tcp_available_congestion_control").split():
+        raise ValueError("This kernel does not offer BBR")
+    cfg = load()
+    cfg.setdefault("sysctl_before", {k: v for k in TUNING if (v := sysctl_get(k))})
+    save(cfg)
+    with open(SYSCTL_FILE, "w") as f:
+        f.write("".join(f"{k} = {v}\n" for k, v in TUNING.items()))
+    failed = [k for k, v in TUNING.items() if sh("sysctl", "-w", f"{k}={v}").returncode]
+    if "net.ipv4.tcp_congestion_control" in failed:
+        raise ValueError("Could not enable BBR on this server")
+    return failed
+
+
+def optimize_revert():
+    cfg = load()
+    for k, v in cfg.pop("sysctl_before", {}).items():
+        sh("sysctl", "-w", f"{k}={v}")
+    if os.path.exists(SYSCTL_FILE):
+        os.remove(SYSCTL_FILE)
+    save(cfg)
+
+
+def tunnel_dev(cfg, p):
+    return p.get("dev") or f"gt{p['id']}i{cfg['index']}"
+
+
+def current_mtu(dev):
+    try:
+        with open(f"/sys/class/net/{dev}/mtu") as f:
+            return int(f.read())
+    except (OSError, ValueError):
+        return None
+
+
+def net_status(cfg):
+    return {"cc": sysctl_get("net.ipv4.tcp_congestion_control"),
+            "qdisc": sysctl_get("net.core.default_qdisc"),
+            "tuned": os.path.exists(SYSCTL_FILE),
+            "tunnels": [{"name": p["name"], "mtu": current_mtu(tunnel_dev(cfg, p))} for p in cfg["peers"]]}
+
+
+def fits(ip, payload):
+    return any(sh("ping", "-M", "do", "-c", "1", "-W", "1", "-s", str(payload), ip).returncode == 0
+               for _ in range(2))
+
+
+def probe_mtu(cfg, p):
+    """Largest unfragmented packet to the server's public address, then minus GRE overhead."""
+    dev = tunnel_dev(cfg, p)
+    row = {"name": p["name"], "mtu": current_mtu(dev), "path": None, "best": None}
+    low, high = 1200, 1472  # ping payload; the packet is 28 bytes larger
+    if not fits(p["ip"], low):
+        return row
+    while low < high:
+        mid = (low + high + 1) // 2
+        if fits(p["ip"], mid):
+            low = mid
+        else:
+            high = mid - 1
+    keyed = " key " in sh("ip", "tunnel", "show", dev).stdout + " "
+    row["path"] = low + 28
+    row["best"] = row["path"] - (28 if keyed else 24)
+    return row
+
+
+def probe_all(cfg):
+    rows = [None] * len(cfg["peers"])
+
+    def work(i, p):
+        rows[i] = probe_mtu(cfg, p)
+
+    threads = [threading.Thread(target=work, args=(i, p)) for i, p in enumerate(cfg["peers"])]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    return rows
+
+
+def set_mtu(cfg, values):
+    """Apply to this side of each tunnel and keep it across reboots."""
+    for p in cfg["peers"]:
+        if p["name"] in values:
+            mtu = int(values[p["name"]])
+            if not 1200 <= mtu <= 1476:
+                raise ValueError("MTU must be between 1200 and 1476")
+            dev = tunnel_dev(cfg, p)
+            must("ip", "link", "set", "dev", dev, "mtu", str(mtu))
+            cfg.setdefault("mtu", {})[dev] = mtu
+    install(cfg)
+
+
+def restore_mtu(cfg):
+    """At boot: hand-made tunnels may appear a bit later than gretun."""
+    left = dict(cfg.get("mtu", {}))
+    for _ in range(30):
+        for dev, mtu in list(left.items()):
+            if sh("ip", "link", "set", "dev", dev, "mtu", str(mtu)).returncode == 0:
+                del left[dev]
+        if not left:
+            break
+        time.sleep(1)
+
+
+def optimize_remote(cfg, peer, user, password, port):
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user) or not 0 < port < 65536 or not password:
+        raise ValueError("Invalid SSH username, password or port")
+    with open(os.path.abspath(__file__), "rb") as f:
+        ssh_run(peer["ip"], port, user, password, "cat > gretun-join.py", f.read())
+    sudo = "" if user == "root" else "sudo -S -p '' "
+    return ssh_run(peer["ip"], port, user, password, f"{sudo}python3 gretun-join.py optimize",
+                   (password + "\n").encode() if sudo else b"")
+
+
 def make_server(web):
     sessions, fails, lock = {}, {}, threading.Lock()
     base = f"/{web['path']}/"
@@ -3510,6 +3720,9 @@ def main():
     args = sys.argv[1:]
     if args[:1] == ["up"]:
         return up()
+    if args[:1] == ["optimize"]:
+        optimize()
+        return print("BBR and network tuning enabled.")
     if args[:1] == ["app"]:
         return web_start(load())
     if args[:1] == ["web"]:
