@@ -4,7 +4,7 @@ import base64, collections, contextlib, hashlib, hmac, http.server, io, ipaddres
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "5.2.0"
+VERSION = "5.2.1"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -1516,6 +1516,13 @@ body,button,input,select,textarea,h1,h2,h3{font-family:'GT En','GT Fa',system-ui
 body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 [dir=rtl] *{letter-spacing:0!important}
 [dir=rtl] .route-total{direction:rtl;unicode-bidi:isolate;font-family:'GT Fa',sans-serif!important}
+/* ---- settings: even columns, nothing stretched or orphaned ---- */
+.settings{columns:330px;column-gap:16px}.settings .grid{display:contents}.settings>:not(.card):not(.grid){column-span:all}
+.settings .card{display:inline-block;width:100%;break-inside:avoid;margin:0 0 16px!important}
+/* ---- breathing room between stacked boxes ---- */
+#app .section-gap{margin-top:18px!important;margin-bottom:18px}
+#app .grid+.card,#app .card+.grid,#app .card+.card{margin-top:18px}
+#app .grid>.card+.card{margin-top:0}
 /* ---- headline on two lines, steady status card ---- */
 .hero h1{white-space:pre!important;max-width:none!important;font-size:clamp(23px,6.4vw,42px)!important;line-height:1.55!important;text-wrap:nowrap}
 @media(min-width:960px){.hero{grid-template-columns:minmax(0,1fr) 420px!important;align-items:stretch!important}.hero h1{font-size:clamp(30px,3.3vw,44px)!important}.hero>.hero-card{width:420px;height:290px;align-self:center;overflow:hidden}}
@@ -2489,7 +2496,7 @@ function settingsPage() {
           '<div class="setting-row"><div><b>' + esc(t("restart")) + "</b><small>" + esc(t("rebuildBody")) + '</small></div><button type="button" class="btn sm" id="restartBtn" onclick="restartTunnels(this)">' + icon("refresh") + esc(t("restart")) + "</button></div>" +
           '<div class="setting-row"><div><b>' + esc(t("logout")) + "</b><small>" + esc(t("logoutSub")) + '</small></div><button type="button" class="btn sm danger" onclick="logout()">' + icon("lock") + esc(t("logout")) + "</button></div>" +
         "</div>" +
-        '<p class="sub" style="margin-top:12px;line-height:1.8">' + esc(t("electronNote")) + "</p></div>" +
+        "</div>" +
     "</div>" + (DATA.xui.installed ? "" : '<div style="margin-top:14px">' + xuiCard() + "</div>");
 }
 async function exportIran2(btn) {
@@ -2566,7 +2573,8 @@ function boot() {
 
 /* ============ live data: everything below talks to the gretun server ============ */
 const S_ = (k, fa, en) => { T.fa[k] = fa; T.en[k] = en; };
-S_("electronNote", "", "");
+S_("logoutSub", "بازگشت به صفحهٔ ورود", "Back to the sign-in screen");
+S_("rebuildBody", "تانل‌هایی که gretun ساخته روی همین سرور دوباره بالا می‌آیند.", "Brings up the tunnels gretun created on this server.");
 S_("headline", "مسیرهای تونل،\nتکه‌تکه جلوی چشمت", "Every tunnel route,\nhop by hop");
 S_("legendWarn", "تأخیر بالا", "High latency");
 S_("railNote", "عدد روی خط، پینگ تانلِ واسطه است. خط قرمز یعنی آن تانل قطع است.", "The number on a line is the relay tunnel ping. A red line means that tunnel is down.");
@@ -2870,6 +2878,8 @@ async function netRemote(btn) {
 }
 const settingsBase = pages.settings;
 pages.settings = () => settingsBase() + netCard();
+const settingsAll = pages.settings;
+pages.settings = () => '<div class="settings">' + settingsAll() + "</div>";
 const goBase = go;
 go = function (x) { goBase(x); if (x === "settings") api("net").then(v => { net = v; if (tab === "settings" && $("veil").hidden && !$("app").contains(document.activeElement)) draw(); }).catch(() => {}); };
 
