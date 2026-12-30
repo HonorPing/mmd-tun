@@ -2493,7 +2493,7 @@ function settingsPage() {
         '<div style="margin-top:10px">' +
           '<div class="setting-row"><div><b>' + esc(t("themeRow")) + "</b><small>" + esc(t("themeRowSub")) + '</small></div><button type="button" role="switch" aria-checked="' + (theme === "light") + '" aria-label="' + esc(t("themeRow")) + '" class="switch' + (theme === "light" ? " on" : "") + '" onclick="toggleTheme()"><i></i></button></div>' +
           '<div class="setting-row"><div><b>' + esc(t("langRow")) + "</b><small>" + esc(t("langRowSub")) + '</small></div><button type="button" class="btn sm" onclick="toggleLang()">' + icon("globe") + (lang === "fa" ? "English" : "فارسی") + "</button></div>" +
-          '<div class="setting-row"><div><b>' + esc(t("restart")) + "</b><small>" + esc(t("rebuildBody")) + '</small></div><button type="button" class="btn sm" id="restartBtn" onclick="restartTunnels(this)">' + icon("refresh") + esc(t("restart")) + "</button></div>" +
+          '<div class="setting-row"><div><b>' + esc(t("restart")) + "</b><small>" + esc(t("restartSub")) + '</small></div><button type="button" class="btn sm" id="restartBtn" onclick="restartTunnels(this)">' + icon("refresh") + esc(t("restart")) + "</button></div>" +
           '<div class="setting-row"><div><b>' + esc(t("logout")) + "</b><small>" + esc(t("logoutSub")) + '</small></div><button type="button" class="btn sm danger" onclick="logout()">' + icon("lock") + esc(t("logout")) + "</button></div>" +
         "</div>" +
         "</div>" +
@@ -2574,7 +2574,7 @@ function boot() {
 /* ============ live data: everything below talks to the gretun server ============ */
 const S_ = (k, fa, en) => { T.fa[k] = fa; T.en[k] = en; };
 S_("logoutSub", "بازگشت به صفحهٔ ورود", "Back to the sign-in screen");
-S_("rebuildBody", "تانل‌هایی که gretun ساخته روی همین سرور دوباره بالا می‌آیند.", "Brings up the tunnels gretun created on this server.");
+S_("restartSub", "تانل‌هایی که gretun ساخته روی همین سرور دوباره بالا می‌آیند.", "Brings up the tunnels gretun created on this server.");
 S_("headline", "مسیرهای تونل،\nتکه‌تکه جلوی چشمت", "Every tunnel route,\nhop by hop");
 S_("legendWarn", "تأخیر بالا", "High latency");
 S_("railNote", "عدد روی خط، پینگ تانلِ واسطه است. خط قرمز یعنی آن تانل قطع است.", "The number on a line is the relay tunnel ping. A red line means that tunnel is down.");
