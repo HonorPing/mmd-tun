@@ -45,6 +45,9 @@ They show up automatically in the menu and mini app, with their inbounds. Nothin
 ## Trusted SSL
 Mini app: Settings -> SSL (or menu **Mini App -> SSL certificate**). Give a domain and a Cloudflare DNS token; no port 80 needed.
 
+## Replace a server
+Servers -> **Change server**: give the new IP and SSH password. The tunnel is rebuilt and the x-ui inbounds move to the new IP.
+
 ## Network optimisation
 Settings -> Network optimisation: enable BBR (with undo), test the MTU of each tunnel and apply it, or enable BBR on a foreign server over SSH.
 

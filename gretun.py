@@ -4,13 +4,14 @@ import base64, collections, contextlib, hashlib, hmac, http.server, io, ipaddres
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "5.2.1"
+VERSION = "5.3.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
 CONF_DIR = env("GT_CONF", "/etc/gretun")
 CONF = CONF_DIR + "/config.json"
 BIN = "/usr/local/bin/gretun"
+SYSTEMD = env("GT_SYSTEMD", "/etc/systemd/system")
 XUI_DB = env("GT_DB", "/etc/x-ui/x-ui.db")
 XUI_DIR = env("GT_XUI", "/usr/local/x-ui")
 SERVICE = """[Unit]
@@ -675,6 +676,101 @@ def deploy(cfg, peer, user, password, port):
     if not ok:
         return out + "\n\nThe foreign side is configured, but the tunnel does not answer yet."
     return out + "\n\nTunnel is up."
+
+
+# ---------- replace a foreign server ----------
+def units_for(dev):
+    """systemd units that build this one hand-made tunnel and nothing else."""
+    found = []
+    for name in os.listdir(SYSTEMD) if os.path.isdir(SYSTEMD) else []:
+        if not name.endswith(".service") or name.startswith("gretun"):
+            continue
+        try:
+            with open(f"{SYSTEMD}/{name}") as f:
+                text = f.read()
+            for script in re.findall(r"^ExecStart=(?:/\S*sh\s+)?(/\S+)", text, re.M):
+                if os.path.isfile(script) and os.path.getsize(script) < 20000:
+                    with open(script, errors="replace") as f:
+                        text += f.read()
+        except OSError:
+            continue
+        if re.search(rf"tunnel add {re.escape(dev)}\s", text) and text.count("tunnel add ") == 1:
+            found.append(name)
+    return found
+
+
+def replace_server(cfg, name, old_ip, new_ip, link, user, password, port):
+    """Move a server to a new IP: new side first, then the Iran tunnel and x-ui."""
+    peer = next((p for p in cfg["peers"] if p["name"] == name and p["ip"] == old_ip), None)
+    moved = [l for l in cfg["locations"] if l["address"] == old_ip]
+    if not peer and not moved:
+        raise ValueError("Server not found")
+    if new_ip == old_ip:
+        raise ValueError("The new IP is the same as the old one")
+    if any(p["ip"] == new_ip for p in cfg["peers"]):
+        raise ValueError("Another server already uses this IP")
+    if link:
+        if not peer:
+            raise ValueError("This server has no tunnel, so it has no VLESS config")
+        parse_vless(link, vip(peer["id"]))
+
+    if peer and password:  # build the new side before touching anything here
+        if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user) or not 0 < port < 65536:
+            raise ValueError("Invalid SSH username or port")
+        with open(os.path.abspath(__file__), "rb") as f:
+            ssh_run(new_ip, port, user, password, "cat > gretun-join.py", f.read())
+        sudo = "" if user == "root" else "sudo -S -p '' "
+        code = encode({"id": peer["id"], "irans": cfg["irans"]})
+        ssh_run(new_ip, port, user, password, f"{sudo}python3 gretun-join.py join {code}",
+                (password + "\n").encode() if sudo else b"")
+
+    before = json.loads(json.dumps(cfg))
+    old_dev = tunnel_dev(cfg, peer) if peer else None
+    was_external = bool(peer and peer.get("external"))
+    for loc in moved:
+        loc["address"] = new_ip
+    if peer:
+        peer["ip"] = new_ip
+        for key in ("external", "dev", "addr"):  # from now on gretun owns this tunnel
+            peer.pop(key, None)
+        if link:
+            peer["link"] = link
+            peer.pop("outbound", None)
+        cfg.get("mtu", {}).pop(old_dev, None)
+    try:
+        if peer:
+            sh("ip", "link", "del", old_dev)
+            install(cfg)
+        if os.path.exists(XUI_DB) and ready(cfg):
+            clash = apply(cfg, interactive=False)
+            if clash:
+                raise ValueError("Port conflict in x-ui")
+        save(cfg)
+    except Exception:
+        save(before)
+        if peer and not was_external:
+            up(before)
+        elif was_external:  # bring the hand-made tunnel back
+            sh("ip", "link", "del", tunnel_dev(cfg, peer))
+            for unit in units_for(old_dev):
+                sh("systemctl", "restart", unit)
+        raise
+
+    text = [f"{name}: {old_ip} -> {new_ip}"]
+    if was_external:
+        units = units_for(old_dev)
+        for unit in units:
+            sh("systemctl", "disable", unit)
+        text.append(f"Old tunnel {old_dev} removed." + (f" Disabled: {', '.join(units)}" if units else
+                    " If a script of yours recreates it at boot, remove that script."))
+    if peer and not password:
+        text.append("Run this on the new server:\n" + command_text(dict(cfg, peers=[peer])))
+    elif peer:
+        time.sleep(1)
+        text.append("Tunnel is up." if ping(vip(peer["id"])) else "The tunnel does not answer yet.")
+    if len(cfg["irans"]) > 1 and cfg["irans"][1]:
+        text.append("Second Iran: make a new import code in Settings.")
+    return "\n".join(text)
 
 
 # ---------- menu actions ----------
@@ -2132,6 +2228,7 @@ function serverCard(s) {
   const peerBadge = s.peer ? badge(s.peer.up ? "up" : "down") : '<span class="badge info">' + esc(t("ports")) + "</span>";
   const peerInfo = s.peer
     ? '<span class="sub mono ltr">' + (s.peer.ms != null ? s.peer.ms + " " + t("ms") : "—") + " · " + esc(t("load")) + " " + s.peer.load + '%</span><div class="row gap8">' +
+      '<button type="button" class="btn sm" onclick="editSheet(\'' + esc(s.name) + '\')">' + icon("edit") + esc(t("editServer")) + "</button>" +
       '<button type="button" class="btn sm" onclick="deploySheet(\'' + esc(s.name) + '\')">' + icon("refresh") + esc(t("rebuild")) + "</button>" +
       '<button type="button" class="btn sm danger" onclick="delServer(\'' + esc(s.name) + '\')" aria-label="' + esc(t("delServer") + " " + L(g)) + '">' + icon("trash") + "</button></div>"
     : '<span class="sub">' + esc(t("viaDirect")) + '</span><button type="button" class="btn sm danger" onclick="delServer(\'' + esc(s.name) + '\')">' + icon("trash") + esc(t("del")) + "</button>";
@@ -2883,6 +2980,30 @@ pages.settings = () => '<div class="settings">' + settingsAll() + "</div>";
 const goBase = go;
 go = function (x) { goBase(x); if (x === "settings") api("net").then(v => { net = v; if (tab === "settings" && $("veil").hidden && !$("app").contains(document.activeElement)) draw(); }).catch(() => {}); };
 
+/* replace a server with a new IP */
+S_("editServer", "تغییر سرور", "Change server");
+S_("editBody", "تانل قبلی پاک و با IP جدید ساخته می‌شود؛ پورت‌ها و آدرس اینباندها در x-ui به IP جدید می‌رود.", "The old tunnel is removed and rebuilt with the new IP; inbounds in x-ui move to it.");
+S_("newIp", "IP سرور جدید", "New server IP");
+S_("newLink", "کانفیگ VLESS جدید (اگر عوض شده؛ وگرنه خالی)", "New VLESS config (only if it changed)");
+S_("apply", "جایگزینی", "Replace");
+function editSheet(name) {
+  const s = servers().find(x => x.name === name);
+  openSheet(sheetHead(t("editServer") + ": " + name, t("editBody")) +
+    fInput("eip", t("newIp"), { ph: s.ip }) + fInput("su", t("sshUser"), { value: "root" }) + fInput("sp_", t("sshPass"), { type: "password" }) + fInput("so", t("sshPort"), { value: "22" }) +
+    (s.peer ? '<div class="field"><label for="elink">' + esc(t("newLink")) + '</label><textarea id="elink" class="ltr" spellcheck="false" placeholder="vless://…"></textarea></div>' : "") +
+    '<div class="sheet-actions"><button type="button" class="btn" onclick="closeSheet()">' + esc(t("cancel")) + '</button><button type="button" class="btn pri" onclick="doEdit(this,\'' + esc(name) + '\')">' + icon("check") + esc(t("apply")) + "</button></div>");
+}
+async function doEdit(btn, name) {
+  const s = servers().find(x => x.name === name), ip = $("eip").value.trim();
+  if (!RE_IP.test(ip)) { setErr("eip", t("ipBad")); return; }
+  const old = btn.innerHTML; btn.textContent = t("building");
+  await act(btn, async () => {
+    const j = await api("edit", Object.assign({ name: s.peer ? s.peer.name : name, old: s.ip, ip, link: $("elink") ? $("elink").value.trim() : "" }, sshData()));
+    closeSheet(); await refresh(); showResult(j.text);
+  });
+  btn.innerHTML = old;
+}
+
 (async function start() {
   draw();
   try { await load(); DATA.logged = true; } catch (e) { DATA.logged = false; }
@@ -3068,6 +3189,10 @@ def web_action(name, d):
             raise ValueError("Server not found")
         return {"text": optimize_remote(cfg, peer, text("ssh_user") or "root",
                                         str(d.get("ssh_pass", "")), int(text("ssh_port") or 22))}
+    if name == "edit":
+        return {"text": replace_server(cfg, text("name"), text("old"), check_ip(text("ip")), text("link"),
+                                       text("ssh_user") or "root", str(d.get("ssh_pass", "")),
+                                       int(text("ssh_port") or 22))}
     if name == "ssl":
         if not cfg.get("web"):
             raise ValueError("Start the Mini App from the terminal first")
