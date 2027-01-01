@@ -4,7 +4,7 @@ import base64, collections, contextlib, hashlib, hmac, http.server, io, ipaddres
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "6.0.0"
+VERSION = "6.0.1"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -2881,7 +2881,7 @@ async function refresh(calm) {
   document.body.classList.toggle("calm", !!calm);
   draw();
 }
-tickLive = function () { if (DATA.logged && (tab === "map" || tab === "servers") && !document.hidden) refresh(true); };
+tickLive = function () { if (DATA.logged && tab !== "settings" && !document.hidden) refresh(true); };
 
 loginView = function () {
   return '<div class="login"><form class="card login-card" method="post" action="#" onsubmit="doLogin(event)">' +
@@ -3160,7 +3160,8 @@ async function doEdit(btn, name) {
   try { await load(); DATA.logged = true; } catch (e) { DATA.logged = false; }
   booting = false;
   draw();
-  setInterval(tickLive, 5000);
+  setInterval(tickLive, 3000);
+  document.addEventListener("visibilitychange", tickLive);
   setInterval(tickClock, 15000);
   if (DATA.logged) { const x = await api("speed").catch(() => null); if (x && x.running) { speedPolling = true; pollSpeed(); } }
 })();
