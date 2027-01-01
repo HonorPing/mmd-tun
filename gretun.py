@@ -4,7 +4,7 @@ import base64, collections, contextlib, hashlib, hmac, http.server, io, ipaddres
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "6.0.1"
+VERSION = "6.0.2"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -637,6 +637,31 @@ def watch_setup(cfg, d):
     return out
 
 
+# ---------- diagnosis (prints no keys or passwords) ----------
+def doctor():
+    cfg = sync(load())
+    print(f"gretun {VERSION}")
+    print("\n[tunnels]")
+    print(sh("ip", "tunnel", "show").stdout.strip())
+    print(sh("ip", "-4", "-o", "addr", "show").stdout.strip())
+    print("\n[gretun servers]")
+    for p in cfg.get("peers", []):
+        print(f"  {p['name']:8} public={p['ip']} inner={target(p)} dev={p.get('dev') or 'gt' + str(p['id'])}")
+    if not os.path.exists(XUI_DB):
+        return print("\nx-ui database not found:", XUI_DB)
+    t, rows = xui_read()
+    route = routes(t)
+    print("\n[x-ui outbounds]")
+    for o in t.get("outbounds", []):
+        server = server_of(o)
+        peer = relay_for(server.get("address"), cfg.get("peers", []), cfg.get("index", 1))
+        print(f"  {o.get('tag')} | {o.get('protocol')} | {server.get('address')}:{server.get('port')}"
+              f" | tunnel: {peer['name'] if peer else '-'}")
+    print("\n[x-ui tunnel inbounds]")
+    for tag, port, _ in rows:
+        print(f"  {port} {tag} -> {route.get(tag, '(no rule)')}")
+
+
 # ---------- menu actions ----------
 def join_commands(cfg):
     for p in cfg["peers"]:
@@ -727,14 +752,24 @@ def xui_read():
     return t, rows
 
 
-def outbounds_by_relay(t, peers):
+def relay_for(address, peers, index=1):
+    """Which tunnel an outbound address goes through: ask the kernel first, then compare IPs."""
+    if not address:
+        return None
+    m = re.search(r"\bdev (\S+)", sh("ip", "-4", "route", "get", address).stdout)
+    dev = m.group(1) if m else ""
+    peer = next((p for p in peers if (p.get("dev") or f"gt{p['id']}i{index}") == dev), None)
+    return (peer or next((p for p in peers if target(p) == address), None)
+            or next((p for p in peers if p["ip"] == address), None))
+
+
+def outbounds_by_relay(t, peers, index=1):
     """{relay name: [vless outbounds of x-ui that go through its tunnel]}"""
     found = {}
     for o in t.get("outbounds", []):
         if o.get("protocol") != "vless":
             continue
-        address = server_of(o).get("address")
-        peer = next((p for p in peers if target(p) == address), None)
+        peer = relay_for(server_of(o).get("address"), peers, index)
         if peer:
             found.setdefault(peer["name"], []).append(o)
     return found
@@ -752,7 +787,7 @@ def routes(t):
 def live_locations(cfg):
     """Servers and ports exactly as x-ui has them now."""
     t, rows = xui_read()
-    relay_of = {o.get("tag"): name for name, outs in outbounds_by_relay(t, cfg["peers"]).items() for o in outs}
+    relay_of = {o.get("tag"): name for name, outs in outbounds_by_relay(t, cfg["peers"], cfg.get("index", 1)).items() for o in outs}
     route, by_ip = routes(t), {p["ip"]: p["name"] for p in cfg["peers"]}
     locations, net = [], {}
     for tag, port, raw in sorted(rows, key=lambda r: r[1]):
@@ -801,7 +836,7 @@ def sync(cfg):
     if os.path.exists(XUI_DB):
         t, _ = xui_read()
         used = set(routes(t).values())
-        for name, outs in outbounds_by_relay(t, new["peers"]).items():
+        for name, outs in outbounds_by_relay(t, new["peers"], new.get("index", 1)).items():
             peer = next(p for p in new["peers"] if p["name"] == name)
             o = next((o for o in outs if o.get("tag") in used), outs[0])
             peer["outbound"] = {k: o[k] for k in ("protocol", "settings", "streamSettings", "mux") if k in o}
@@ -893,7 +928,7 @@ def apply(cfg, replace=False, interactive=True):
 
         # outbounds: reuse what x-ui has, add one only for a relay that has none
         used = {via for _, via in want.values()}
-        have = outbounds_by_relay(t, cfg["peers"])
+        have = outbounds_by_relay(t, cfg["peers"], cfg.get("index", 1))
         taken = set(routes(t).values())
         tags = {}
         for p in cfg["peers"]:
@@ -4009,6 +4044,8 @@ def main():
     args = sys.argv[1:]
     if args[:1] == ["up"]:
         return up()
+    if args[:1] == ["doctor"]:
+        return doctor()
     if args[:1] == ["watch"]:
         return watch()
     if args[:1] == ["watch-install"] and len(args) == 2:
