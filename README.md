@@ -34,6 +34,9 @@ In the mini app, give the SSH user and password when adding an outbound (or use 
 ## Speed test
 Measures download, upload and delay of every outbound through a temporary Xray (x-ui is not touched).
 
+## x-ui is the source of truth
+The panel reads servers, ports and routes from x-ui on every refresh, and writes only what you change.
+
 ## Existing hand-made tunnels
 They show up automatically in the menu and mini app, with their inbounds. Nothing is changed until you edit something; gretun never creates or deletes those tunnels.
 

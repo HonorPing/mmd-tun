@@ -4,7 +4,7 @@ import base64, collections, contextlib, hashlib, hmac, http.server, io, ipaddres
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "5.4.0"
+VERSION = "6.0.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -244,156 +244,6 @@ def template(db):
     return t, False
 
 
-def build(cfg):
-    outs = []
-    for p in cfg["peers"]:
-        if not has_out(p) or not (p.get("relay") or p.get("link")
-                                  or any(l["via"] == p["name"] for l in cfg["locations"])):
-            continue
-        o = outbound(p)
-        o["tag"] = "gt-out-" + p["name"]
-        outs.append(o)
-    ins, rules, seen = [], [], set()
-    by_relay = {}
-    for loc in cfg["locations"]:
-        if loc["via"] == "direct":  # no relay chosen yet: nothing is created for it
-            continue
-        for port in loc["ports"]:
-            if port in seen:
-                raise ValueError(f"Port {port} is used by two inbounds")
-            seen.add(port)
-            tag = f"gt-in-{port}"
-            network = cfg.get("net", {}).get(str(port), "tcp,udp")
-            settings = {"rewriteAddress": loc["address"], "rewritePort": port,
-                        "allowedNetwork": network, "address": loc["address"],
-                        "port": port, "network": network, "portMap": {},
-                        "followRedirect": False}
-            ins.append({"remark": f"gt-{loc['name']}-{port}", "port": port,
-                        "tag": tag, "settings": settings})
-            if loc["via"] not in by_relay:  # one routing rule per relay
-                by_relay[loc["via"]] = {"type": "field", "inboundTag": [],
-                                        "outboundTag": "gt-out-" + loc["via"]}
-                rules.append(by_relay[loc["via"]])
-            by_relay[loc["via"]]["inboundTag"].append(tag)
-    return ins, outs, rules
-
-
-def xray_test(ins, outs, rules):
-    exe = next((XUI_DIR + "/bin/" + n for n in os.listdir(XUI_DIR + "/bin")
-                if n.startswith("xray-linux")), None)
-    if not exe:
-        return
-    test = {"inbounds": [{"listen": "127.0.0.1", "port": x["port"], "tag": x["tag"],
-                          "protocol": "tunnel", "settings": x["settings"]} for x in ins],
-            "outbounds": outs, "routing": {"rules": rules}}
-    with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
-        json.dump(test, f)
-        f.flush()
-        r = sh(exe, "run", "-test", "-c", f.name)
-    if r.returncode:
-        raise RuntimeError("Xray rejected the config:\n" + r.stdout + r.stderr)
-
-
-def write_db(cfg, replace_ports=False):
-    ins, outs, rules = build(cfg)
-    db = sqlite3.connect(XUI_DB, timeout=20)
-    try:
-        cols = [r[1] for r in db.execute("PRAGMA table_info(inbounds)")]
-        # inbounds adopted by Import stay as they are (name, counters, limits)
-        have = {r[0]: r[1] for r in db.execute("SELECT tag, port FROM inbounds")}
-        adopted = {int(k): v for k, v in cfg.get("adopted", {}).items() if have.get(v) == int(k)}
-        wanted = {x["port"] for x in ins}
-        for port, tag in adopted.items():
-            db.execute("UPDATE inbounds SET enable=? WHERE tag=?", (int(port in wanted), tag))
-        mine = [x for x in ins if x["port"] in adopted]
-        ins = [x for x in ins if x["port"] not in adopted]
-        for x in mine:
-            tag = adopted[x["port"]]
-            st = json.loads(db.execute("SELECT settings FROM inbounds WHERE tag=?", (tag,)).fetchone()[0])
-            address = x["settings"]["address"]
-            if (st.get("rewriteAddress") or st.get("address")) != address:
-                st["rewriteAddress" if "rewriteAddress" in st else "address"] = address
-                db.execute("UPDATE inbounds SET settings=? WHERE tag=?", (json.dumps(st), tag))
-            for rule in rules:
-                rule["inboundTag"] = [tag if i == x["tag"] else i for i in rule["inboundTag"]]
-        ports = [x["port"] for x in ins]
-        marks = ",".join("?" * len(ports))
-        clash = db.execute(
-            f"SELECT id, port, remark FROM inbounds WHERE enable AND port IN ({marks}) "
-            "AND COALESCE(tag,'') NOT LIKE 'gt-in-%'", ports).fetchall() if ports else []
-        if clash and not replace_ports:
-            return clash
-        for row in clash:
-            db.execute("UPDATE inbounds SET enable=0 WHERE id=?", (row[0],))
-        old = {r[0]: r[1:] for r in db.execute(
-            "SELECT tag, up, down FROM inbounds WHERE tag LIKE 'gt-in-%'")}
-        db.execute("DELETE FROM inbounds WHERE tag LIKE 'gt-in-%'")
-        for x in ins:
-            up_, down = old.get(x["tag"], (0, 0))
-            row = {"user_id": 1, "up": up_, "down": down, "total": 0,
-                   "remark": x["remark"], "enable": 1, "expiry_time": 0,
-                   "listen": "", "port": x["port"], "protocol": "tunnel",
-                   "settings": json.dumps(x["settings"]), "stream_settings": "",
-                   "tag": x["tag"], "sniffing": json.dumps({"enabled": False})}
-            row = {k: v for k, v in row.items() if k in cols}
-            db.execute(f"INSERT INTO inbounds ({','.join(row)}) VALUES "
-                       f"({','.join('?' * len(row))})", list(row.values()))
-        t, exists = template(db)
-        t["outbounds"] = [o for o in t.get("outbounds", [])
-                          if not o.get("tag", "").startswith("gt-out-")] + outs
-        routing = t.setdefault("routing", {})
-        keep = [r for r in routing.get("rules", [])
-                if not r.get("outboundTag", "").startswith("gt-out-")]
-        # go right before the old rules of the adopted inbounds, so block rules stay first
-        tags = set(adopted.values())
-        at = next((n for n, r in enumerate(keep) if tags & set(r.get("inboundTag") or [])), None)
-        if at is None:
-            at = 1 + max([n for n, r in enumerate(keep) if r.get("outboundTag") == "api"], default=-1)
-        routing["rules"] = keep[:at] + rules + keep[at:]
-        value = json.dumps(t, indent=2)
-        if exists:
-            db.execute("UPDATE settings SET value=? WHERE key='xrayTemplateConfig'", (value,))
-        else:
-            db.execute("DELETE FROM settings WHERE key='xrayTemplateConfig'")
-            db.execute("INSERT INTO settings (key, value) VALUES ('xrayTemplateConfig', ?)", (value,))
-        db.commit()
-    finally:
-        db.close()
-    return []
-
-
-def apply(cfg, replace=False, interactive=True):
-    if not os.path.exists(XUI_DB):
-        raise RuntimeError("x-ui database not found. Install 3x-ui (SQLite) first.")
-    xray_test(*build(cfg))
-    must("systemctl", "stop", "x-ui")
-    try:
-        backup = f"{XUI_DB}.gretun-{time.time_ns()}"
-        src, dst = sqlite3.connect(XUI_DB), sqlite3.connect(backup)
-        src.backup(dst)
-        src.close()
-        dst.close()
-        os.chmod(backup, 0o600)
-        clash = write_db(cfg, replace_ports=replace)
-        if clash and not interactive:
-            return clash
-        if clash:
-            print("These inbounds already use your ports:")
-            for _, port, remark in clash:
-                print(f"  {port}  {remark}")
-            if ask("Disable them and continue? (y/n)", "n") != "y":
-                print("Nothing changed in x-ui.")
-                return
-            write_db(cfg, replace_ports=True)
-        for loc in cfg["locations"]:
-            for port in loc["ports"]:
-                if "Status: active" in sh("ufw", "status").stdout:
-                    sh("ufw", "allow", str(port))
-        print("x-ui updated. Backup:", backup)
-    finally:
-        sh("systemctl", "start", "x-ui")
-
-
 # ---------- import a hand-made setup ----------
 def short_name(text, taken):
     base = re.sub(r"[^a-z0-9-]", "", text.lower())[:9] or "srv"
@@ -403,128 +253,9 @@ def short_name(text, taken):
     return name
 
 
-def gre_of(address):
-    """(device, remote public ip, local public ip) of the GRE tunnel that reaches address"""
-    m = re.search(r"\bdev (\S+)", sh("ip", "-4", "route", "get", address).stdout)
-    if not m:
-        return None
-    t = re.search(r"gre/ip\s+remote (\S+)\s+local (\S+)", sh("ip", "tunnel", "show", m.group(1)).stdout)
-    return (m.group(1), t.group(1), t.group(2)) if t else None
-
-
-def gre_names():
-    out = sh("ip", "tunnel", "show").stdout
-    return {ip: dev.removeprefix("gre-") for dev, ip in
-            re.findall(r"^(\S+?): gre/ip\s+remote (\d\S*)", out, re.M) if not re.match(r"gt\d", dev)}
-
-
-def scan():
-    """Read the tunnel inbounds, routing and relay outbounds of the current x-ui."""
-    db = sqlite3.connect(f"file:{XUI_DB}?mode=ro", uri=True)
-    try:
-        t, _ = template(db)
-        rows = db.execute("SELECT tag, port, settings FROM inbounds WHERE enable "
-                          "AND protocol IN ('tunnel','dokodemo-door')").fetchall()
-    finally:
-        db.close()
-    outs = {o.get("tag"): o for o in t.get("outbounds", []) if o.get("protocol") == "vless"}
-    route = {}
-    for rule in t.get("routing", {}).get("rules", []):
-        for tag in rule.get("inboundTag") or []:
-            route.setdefault(tag, rule.get("outboundTag"))
-    peers, locations, net, skipped, local = {}, [], {}, [], ""
-    adopted = {}
-    names = gre_names()
-    for tag, port, raw in rows:
-        st, o = json.loads(raw), outs.get(route.get(tag))
-        address = st.get("rewriteAddress") or st.get("address")
-        if not o or not address or (st.get("rewritePort") or st.get("port")) != port:
-            skipped.append(port)
-            continue
-        server = o["settings"]["vnext"][0] if o["settings"].get("vnext") else o["settings"]
-        gre = gre_of(server["address"])
-        if not gre:
-            skipped.append(port)
-            continue
-        dev, remote, local = gre
-        if o["tag"] not in peers:
-            taken = [p["name"] for p in peers.values()]
-            keep = {k: o[k] for k in ("protocol", "settings", "streamSettings", "mux") if k in o}
-            peers[o["tag"]] = {"id": len(peers) + 1, "ip": remote, "link": "", "outbound": keep,
-                               "name": short_name(dev.removeprefix("gre-"), taken),
-                               "port": server["port"]}
-        via = peers[o["tag"]]["name"]
-        loc = next((l for l in locations if l["address"] == address and l["via"] == via), None)
-        if not loc:
-            loc = {"name": short_name(names.get(address, "srv" + address.split(".")[-1]),
-                                      [l["name"] for l in locations]),
-                   "address": address, "ports": [], "via": via}
-            locations.append(loc)
-        loc["ports"].append(port)
-        adopted[str(port)] = tag
-        net[str(port)] = st.get("allowedNetwork") or st.get("network") or "tcp"
-    return local, list(peers.values()), locations, net, skipped, adopted
-
-
-def listening(ip, port):
-    with socket.socket() as s_:
-        s_.settimeout(4)
-        return s_.connect_ex((ip, port)) == 0
-
-
 def target(p):
     """Address to ping for a relay."""
     return p.get("addr") or vip(p["id"])
-
-
-def adopt(cfg):
-    """Take over hand-made tunnels as they are. Reads x-ui and ip only; changes neither."""
-    if cfg.get("role") != "iran" or (cfg.get("peers") and not cfg.get("pending")) \
-            or not os.path.exists(XUI_DB):
-        return cfg
-    local, used, locations, net, _, adopted = scan()
-    if not used:
-        return cfg
-    if cfg.get("pending"):  # tunnels left over from an unfinished conversion
-        for dev, *_ in tunnels(cfg):
-            sh("ip", "link", "del", dev)
-    db = sqlite3.connect(f"file:{XUI_DB}?mode=ro", uri=True)
-    try:
-        t, _ = template(db)
-    finally:
-        db.close()
-    addrs = sh("ip", "-4", "-o", "addr", "show").stdout
-    peers = []
-    for dev, remote in re.findall(r"^(\S+?): gre/ip\s+remote (\d\S*)",
-                                  sh("ip", "tunnel", "show").stdout, re.M):
-        m = re.search(rf"\b{re.escape(dev)}(?:@\S+)?\s+inet (\S+)", addrs)
-        if re.match(r"gt\d", dev) or not m:
-            continue
-        own = ipaddress.ip_interface(m.group(1))
-        other = next((str(h) for h in own.network.hosts() if h != own.ip), str(own.ip))
-        mine = next((u for u in used if u["ip"] == remote), None)
-        if mine:
-            out = mine["outbound"]
-        elif any(gre_of(server_of(u["outbound"])["address"])[0] != dev and server_of(u["outbound"])["address"] == other
-                 for u in used):  # same inner IP as another tunnel: unusable
-            out = None
-        else:  # an unused tunnel may still have an outbound in x-ui
-            out = next(({k: o[k] for k in ("protocol", "settings", "streamSettings", "mux") if k in o}
-                        for o in t.get("outbounds", [])
-                        if o.get("protocol") == "vless" and server_of(o)["address"] == other), None)
-        name = mine["name"] if mine else short_name(dev.removeprefix("gre-"), [p["name"] for p in peers])
-        peers.append({"id": len(peers) + 1, "name": name, "ip": remote, "link": "", "outbound": out,
-                      "dev": dev, "addr": other, "external": True})
-    new = {k: v for k, v in cfg.items() if k != "pending"}
-    new.update(peers=peers, locations=locations, net=net, adopted=adopted,
-               irans=cfg.get("irans") or [local, ""])
-    save(new)
-    return new
-
-
-def server_of(o):
-    st = o["settings"]
-    return st["vnext"][0] if st.get("vnext") else st
 
 
 # ---------- speed test ----------
@@ -741,7 +472,7 @@ def replace_server(cfg, name, old_ip, new_ip, link, user, password, port):
         if peer:
             sh("ip", "link", "del", old_dev)
             install(cfg)
-        if os.path.exists(XUI_DB) and ready(cfg):
+        if os.path.exists(XUI_DB):
             clash = apply(cfg, interactive=False)
             if clash:
                 raise ValueError("Port conflict in x-ui")
@@ -978,6 +709,261 @@ def choose(title, items):
         print("Invalid number.")
 
 
+# ---------- x-ui is the source of truth ----------
+def server_of(o):
+    st = o.get("settings", {})
+    return st["vnext"][0] if st.get("vnext") else st
+
+
+def xui_read():
+    """(xray template, enabled tunnel inbounds) straight from the x-ui database."""
+    db = sqlite3.connect(f"file:{XUI_DB}?mode=ro", uri=True)
+    try:
+        t, _ = template(db)
+        rows = db.execute("SELECT tag, port, settings FROM inbounds WHERE enable "
+                          "AND protocol IN ('tunnel','dokodemo-door')").fetchall()
+    finally:
+        db.close()
+    return t, rows
+
+
+def outbounds_by_relay(t, peers):
+    """{relay name: [vless outbounds of x-ui that go through its tunnel]}"""
+    found = {}
+    for o in t.get("outbounds", []):
+        if o.get("protocol") != "vless":
+            continue
+        address = server_of(o).get("address")
+        peer = next((p for p in peers if target(p) == address), None)
+        if peer:
+            found.setdefault(peer["name"], []).append(o)
+    return found
+
+
+def routes(t):
+    """{inbound tag: outbound tag}, first matching rule wins."""
+    out = {}
+    for rule in t.get("routing", {}).get("rules", []):
+        for tag in rule.get("inboundTag") or []:
+            out.setdefault(tag, rule.get("outboundTag"))
+    return out
+
+
+def live_locations(cfg):
+    """Servers and ports exactly as x-ui has them now."""
+    t, rows = xui_read()
+    relay_of = {o.get("tag"): name for name, outs in outbounds_by_relay(t, cfg["peers"]).items() for o in outs}
+    route, by_ip = routes(t), {p["ip"]: p["name"] for p in cfg["peers"]}
+    locations, net = [], {}
+    for tag, port, raw in sorted(rows, key=lambda r: r[1]):
+        st = json.loads(raw)
+        address = st.get("rewriteAddress") or st.get("address")
+        if not address:
+            continue
+        via = relay_of.get(route.get(tag), "direct")
+        loc = next((x for x in locations if x["address"] == address and x["via"] == via), None)
+        if not loc:
+            name = short_name(by_ip.get(address, "srv" + address.split(".")[-1]),
+                              [x["name"] for x in locations])
+            loc = {"name": name, "address": address, "ports": [], "via": via}
+            locations.append(loc)
+        loc["ports"].append(port)
+        net[str(port)] = st.get("allowedNetwork") or st.get("network") or "tcp"
+    return locations, net
+
+
+def hand_tunnels(cfg):
+    """GRE tunnels made by hand that gretun does not know yet."""
+    found = re.findall(r"^(\S+?): gre/ip\s+remote (\d\S*)", sh("ip", "tunnel", "show").stdout, re.M)
+    addrs = sh("ip", "-4", "-o", "addr", "show").stdout
+    new = []
+    for dev, remote in found:
+        m = re.search(rf"\b{re.escape(dev)}(?:@\S+)?\s+inet (\S+)", addrs)
+        if re.match(r"gt\d", dev) or not m or any(p.get("dev") == dev or p["ip"] == remote
+                                                  for p in cfg["peers"] + new):
+            continue
+        own = ipaddress.ip_interface(m.group(1))
+        other = next((str(h) for h in own.network.hosts() if h != own.ip), str(own.ip))
+        new.append({"id": max([0] + [p["id"] for p in cfg["peers"] + new]) + 1,
+                    "name": short_name(dev.removeprefix("gre-"), [p["name"] for p in cfg["peers"] + new]),
+                    "ip": remote, "link": "", "dev": dev, "addr": other, "external": True})
+    return new
+
+
+def sync(cfg):
+    """Refresh gretun's picture from x-ui and the live tunnels. Changes neither."""
+    if cfg.get("role") != "iran":
+        return cfg
+    new = json.loads(json.dumps(cfg))
+    for key in ("pending", "adopted", "labels"):  # left over from older versions
+        new.pop(key, None)
+    new["peers"] += hand_tunnels(new)
+    if os.path.exists(XUI_DB):
+        t, _ = xui_read()
+        used = set(routes(t).values())
+        for name, outs in outbounds_by_relay(t, new["peers"]).items():
+            peer = next(p for p in new["peers"] if p["name"] == name)
+            o = next((o for o in outs if o.get("tag") in used), outs[0])
+            peer["outbound"] = {k: o[k] for k in ("protocol", "settings", "streamSettings", "mux") if k in o}
+            peer["link"] = ""
+        new["locations"], new["net"] = live_locations(new)
+    if new != cfg:
+        save(new)
+    return new
+
+
+def edit_db(change):
+    """Stop x-ui, back up, run change(db, template); restore the backup if Xray fails."""
+    must("systemctl", "stop", "x-ui")
+    backup = f"{XUI_DB}.gretun-{time.time_ns()}"
+    try:
+        db, copy = sqlite3.connect(XUI_DB), sqlite3.connect(backup)
+        try:
+            db.backup(copy)
+            copy.close()
+            os.chmod(backup, 0o600)
+            t, exists = template(db)
+            change(db, t)
+            if not exists:
+                db.execute("DELETE FROM settings WHERE key='xrayTemplateConfig'")
+                db.execute("INSERT INTO settings (key, value) VALUES ('xrayTemplateConfig', '')")
+            db.execute("UPDATE settings SET value=? WHERE key='xrayTemplateConfig'", (json.dumps(t, indent=2),))
+            db.commit()
+        finally:
+            db.close()
+    finally:
+        sh("systemctl", "start", "x-ui")
+    time.sleep(4)
+    if sh("pgrep", "-f", "xray-linux").returncode == 1:  # Xray did not come up
+        must("systemctl", "stop", "x-ui")
+        for extra in ("-wal", "-shm"):
+            if os.path.exists(XUI_DB + extra):
+                os.remove(XUI_DB + extra)
+        shutil.copy(backup, XUI_DB)
+        must("systemctl", "start", "x-ui")
+        raise RuntimeError("Xray did not start, so the previous x-ui settings were restored.")
+    print("x-ui updated. Backup:", backup)
+
+
+def port_map(locations):
+    return {port: (x["address"], x["via"]) for x in locations for port in x["ports"]}
+
+
+def apply(cfg, replace=False, interactive=True):
+    """Write to x-ui only what differs from what it has now."""
+    if not os.path.exists(XUI_DB):
+        raise RuntimeError("x-ui database not found. Install 3x-ui (SQLite) first.")
+    live, _ = live_locations(cfg)
+    now, want = port_map(live), port_map(cfg["locations"])
+    wanted_ports = [p for x in cfg["locations"] for p in x["ports"]]
+    if len(wanted_ports) != len(set(wanted_ports)):
+        raise ValueError("A port is used by two servers")
+
+    db = sqlite3.connect(f"file:{XUI_DB}?mode=ro", uri=True)
+    try:
+        others = db.execute("SELECT port, remark FROM inbounds WHERE enable "
+                            "AND protocol NOT IN ('tunnel','dokodemo-door')").fetchall()
+    finally:
+        db.close()
+    clash = [(0, port, remark) for port, remark in others if port in want]
+    if clash and not replace:
+        if not interactive:
+            return clash
+        for _, port, remark in clash:
+            print(f"  port {port} is used by: {remark}")
+        if ask("Disable those inbounds and continue? (y/n)", "n") != "y":
+            return clash
+
+    def change(db, t):
+        cols = [r[1] for r in db.execute("PRAGMA table_info(inbounds)")]
+        rules = t.setdefault("routing", {}).setdefault("rules", [])
+        outs = t.setdefault("outbounds", [])
+
+        def unroute(tag):
+            for rule in list(rules):
+                if tag in (rule.get("inboundTag") or []):
+                    rule["inboundTag"].remove(tag)
+                    if not rule["inboundTag"]:
+                        rules.remove(rule)
+
+        for _, port, _ in clash:
+            db.execute("UPDATE inbounds SET enable=0 WHERE port=?", (port,))
+        for port in set(now) - set(want):  # removed here: disable, never delete
+            db.execute("UPDATE inbounds SET enable=0 WHERE port=? AND protocol IN ('tunnel','dokodemo-door')", (port,))
+
+        # outbounds: reuse what x-ui has, add one only for a relay that has none
+        used = {via for _, via in want.values()}
+        have = outbounds_by_relay(t, cfg["peers"])
+        taken = set(routes(t).values())
+        tags = {}
+        for p in cfg["peers"]:
+            if not (p.get("relay") or p.get("link") or p["name"] in used):
+                continue
+            existing = sorted(have.get(p["name"], []), key=lambda o: o.get("tag") not in taken)
+            if existing and not p.get("link"):
+                tags[p["name"]] = existing[0]["tag"]
+            elif has_out(p):
+                o = outbound(p)
+                o["tag"] = existing[0]["tag"] if existing else "gt-out-" + p["name"]
+                outs[:] = [x for x in outs if x.get("tag") != o["tag"]] + [o]
+                tags[p["name"]] = o["tag"]
+
+        for port, (address, via) in sorted(want.items()):
+            row = db.execute("SELECT tag, settings, enable FROM inbounds WHERE port=? AND protocol IN "
+                             "('tunnel','dokodemo-door') ORDER BY enable DESC", (port,)).fetchone()
+            if row:
+                tag, st = row[0], json.loads(row[1])
+                if not row[2] or (st.get("rewriteAddress") or st.get("address")) != address:
+                    st["rewriteAddress" if "rewriteAddress" in st else "address"] = address
+                    db.execute("UPDATE inbounds SET settings=?, enable=1 WHERE tag=?", (json.dumps(st), tag))
+            else:
+                tag = f"in-{port}-gt"
+                network = cfg.get("net", {}).get(str(port), "tcp,udp")
+                st = {"rewriteAddress": address, "rewritePort": port, "portMap": {},
+                      "allowedNetwork": network, "followRedirect": False}
+                new = {"user_id": 1, "up": 0, "down": 0, "total": 0, "remark": f"gretun-{port}", "enable": 1,
+                       "expiry_time": 0, "listen": "", "port": port, "protocol": "tunnel",
+                       "settings": json.dumps(st), "stream_settings": "", "tag": tag,
+                       "sniffing": json.dumps({"enabled": False})}
+                new = {k: v for k, v in new.items() if k in cols}
+                db.execute(f"INSERT INTO inbounds ({','.join(new)}) VALUES ({','.join('?' * len(new))})",
+                           list(new.values()))
+            current = routes(t).get(tag)
+            if via == "direct" or via not in tags:
+                if now.get(port, (None, "direct"))[1] != "direct":
+                    unroute(tag)
+            elif current != tags[via]:
+                unroute(tag)
+                rule = next((r for r in rules if r.get("outboundTag") == tags[via] and r.get("inboundTag")
+                             and set(r) <= {"type", "inboundTag", "outboundTag"}), None)
+                if rule:
+                    rule["inboundTag"].append(tag)
+                else:
+                    rules.append({"type": "field", "inboundTag": [tag], "outboundTag": tags[via]})
+
+        # forget gretun's own outbounds that nothing needs any more
+        routed = {r.get("outboundTag") for r in rules}
+        outs[:] = [o for o in outs if not (o.get("tag", "").startswith("gt-out-")
+                                           and o["tag"] not in tags.values() and o["tag"] not in routed)]
+        if "Status: active" in sh("ufw", "status").stdout:
+            for port in want:
+                sh("ufw", "allow", str(port))
+
+    edit_db(change)
+    return []
+
+
+def remove_own_outbounds():
+    """Uninstall: drop gretun's outbounds and their rules, keep every inbound."""
+    def change(db, t):
+        t["outbounds"] = [o for o in t.get("outbounds", []) if not o.get("tag", "").startswith("gt-out-")]
+        routing = t.setdefault("routing", {})
+        routing["rules"] = [r for r in routing.get("rules", [])
+                            if not r.get("outboundTag", "").startswith("gt-out-")]
+
+    edit_db(change)
+
+
 def has_out(p):
     return bool(p.get("link") or p.get("outbound"))
 
@@ -1146,7 +1132,7 @@ def uninstall(cfg):
     if ask("Remove tunnels and gretun settings? (y/n)", "n") != "y":
         return
     if cfg.get("role") == "iran" and os.path.exists(XUI_DB):
-        apply(dict(cfg, peers=[], locations=[], adopted={}))  # leaves your own inbounds alone
+        remove_own_outbounds()  # every inbound stays
     for t in tunnels(cfg) if cfg else []:
         sh("ip", "link", "del", t[0])
     if cfg.get("role") == "foreign":
@@ -3201,7 +3187,7 @@ def command_text(cfg):
 
 def commit_xui(cfg, d):
     """Apply to x-ui first; save only when it succeeded."""
-    if not ready(cfg) or not os.path.exists(XUI_DB):
+    if not os.path.exists(XUI_DB):
         save(cfg)
         return {}
     clash = apply(cfg, replace=bool(d.get("replace")), interactive=False)
@@ -3230,7 +3216,7 @@ def web_action(name, d):
     cfg = load()
     if cfg.get("role") != "iran":
         raise ValueError("Set up this server from the terminal first")
-    cfg = adopt(cfg)
+    cfg = sync(cfg)
     text = lambda k: str(d.get(k, "")).strip()
     relays = [p["name"] for p in cfg["peers"]]
     if name == "outbounds":
@@ -4042,7 +4028,7 @@ def main():
         try:
             cfg = load()
             try:
-                cfg = adopt(cfg)
+                cfg = sync(cfg)
             except Exception as e:
                 print(paint(f"Could not read the existing tunnels: {e}", 31))
             header(cfg)
