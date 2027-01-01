@@ -4,7 +4,7 @@ import base64, collections, contextlib, hashlib, hmac, http.server, io, ipaddres
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "5.3.0"
+VERSION = "5.4.0"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -771,6 +771,139 @@ def replace_server(cfg, name, old_ip, new_ip, link, user, password, port):
     if len(cfg["irans"]) > 1 and cfg["irans"][1]:
         text.append("Second Iran: make a new import code in Settings.")
     return "\n".join(text)
+
+
+# ---------- automatic switch between the two Iran servers ----------
+# Runs on a foreign server, so it keeps working when an Iran server is off.
+WATCH_EVERY = 10
+WATCH_SERVICE = """[Unit]
+Description=gretun Iran failover watcher
+After=network-online.target
+Wants=network-online.target
+[Service]
+ExecStart=/usr/bin/python3 -u /usr/local/bin/gretun watch
+Restart=always
+RestartSec=10
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+def connect_ms(ip, port):
+    """Time to open a TCP connection, or None. Tests the server and x-ui together."""
+    start = time.time()
+    try:
+        with socket.create_connection((ip, port), timeout=4):
+            return (time.time() - start) * 1000
+    except OSError:
+        return None
+
+
+def watch_step(w, state, ms):
+    """One round. ms = [first Iran, second Iran]. Returns the index to switch to, or None."""
+    good = [x is not None and x <= w["max_ms"] for x in ms]
+    for i in (0, 1):
+        state["good"][i] = state["good"][i] + 1 if good[i] else 0
+        state["bad"][i] = 0 if good[i] else state["bad"][i] + 1
+    active = state["active"]
+    other = 1 - active
+    limit = max(2, w["after"] // WATCH_EVERY)
+    # only leave a bad server for one that has been fine for a while
+    if state["bad"][active] >= limit and state["good"][other] >= 3:
+        return other
+    if w.get("failback") and active == 1 and state["good"][0] >= 600 // WATCH_EVERY:
+        return 0
+    return None
+
+
+def watch():
+    with open(CONF_DIR + "/watch.json") as f:
+        w = json.load(f)
+    state = {"active": None, "good": [0, 0], "bad": [0, 0]}
+    rounds = 0
+    while True:
+        try:
+            if state["active"] is None or rounds % 30 == 0:  # DNS is the source of truth
+                zone = cf(w["token"], "GET", "/zones?name=" + w["zone"])[0]["id"]
+                found = cf(w["token"], "GET", f"/zones/{zone}/dns_records?type=A&name={w['name']}")
+                current = found[0]["content"] if found else None
+                if current not in w["irans"]:
+                    point_record(w["token"], w["name"], w["irans"][0])
+                    current = w["irans"][0]
+                state["active"] = w["irans"].index(current)
+            ms = [connect_ms(ip, w["port"]) for ip in w["irans"]]
+            to = watch_step(w, state, ms)
+            if to is not None:
+                point_record(w["token"], w["name"], w["irans"][to])
+                print(f"SWITCH: {w['name']} -> {w['irans'][to]} (ms: {ms})")
+                state.update(active=to, bad=[0, 0])
+        except Exception as e:  # keep watching whatever happens
+            print("error:", e)
+        rounds += 1
+        time.sleep(WATCH_EVERY)
+
+
+def watch_install(code):
+    w = decode(code)
+    os.makedirs(CONF_DIR, exist_ok=True)
+    fd = os.open(CONF_DIR + "/watch.json", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(w, f)
+    if os.path.abspath(__file__) != BIN:
+        shutil.copy(__file__, BIN)
+        os.chmod(BIN, 0o755)
+    with open(SYSTEMD + "/gretun-watch.service", "w") as f:
+        f.write(WATCH_SERVICE)
+    must("systemctl", "daemon-reload")
+    must("systemctl", "enable", "gretun-watch")
+    must("systemctl", "restart", "gretun-watch")
+    print("Watcher is running. Log: journalctl -u gretun-watch -f")
+
+
+def watch_remove():
+    sh("systemctl", "disable", "--now", "gretun-watch")
+    for p in (SYSTEMD + "/gretun-watch.service", CONF_DIR + "/watch.json"):
+        if os.path.exists(p):
+            os.remove(p)
+    print("Watcher removed.")
+
+
+def watch_setup(cfg, d):
+    """Install or remove the watcher on one of the foreign servers, over SSH."""
+    text = lambda k: str(d.get(k, "")).strip()
+    peer = next((p for p in cfg["peers"] if p["name"] == text("server")), None)
+    if not peer:
+        raise ValueError("Pick the foreign server that will run the watcher")
+    user, password, port = text("ssh_user") or "root", str(d.get("ssh_pass", "")), int(text("ssh_port") or 22)
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user) or not 0 < port < 65536 or not password:
+        raise ValueError("Invalid SSH username, password or port")
+    if d.get("off"):
+        command = "watch-remove"
+    else:
+        irans = cfg["irans"]
+        if not (len(irans) > 1 and irans[1]):
+            raise ValueError("Add the second Iran server first")
+        ports = [p for l in cfg["locations"] if l["via"] != "direct" for p in l["ports"]]
+        if not ports:
+            raise ValueError("No active port to check yet")
+        name, zone, token = text("name").lower(), text("zone").lower(), text("token")
+        if not token or not name.endswith("." + zone):
+            raise ValueError("Give the Cloudflare token, the zone and a record inside it")
+        w = {"irans": irans[:2], "port": ports[0], "token": token, "zone": zone, "name": name,
+             "max_ms": max(100, int(text("max_ms") or 800)), "after": max(30, int(text("after") or 60)),
+             "failback": bool(d.get("failback"))}
+        command = "watch-install " + encode(w)
+    with open(os.path.abspath(__file__), "rb") as f:
+        ssh_run(peer["ip"], port, user, password, "cat > gretun-join.py", f.read())
+    sudo = "" if user == "root" else "sudo -S -p '' "
+    out = ssh_run(peer["ip"], port, user, password, f"{sudo}python3 gretun-join.py {command}",
+                  (password + "\n").encode() if sudo else b"")
+    if d.get("off"):
+        cfg.pop("watch", None)
+    else:
+        cfg["watch"] = {"server": peer["name"], "name": w["name"], "port": w["port"]}
+    save(cfg)
+    return out
 
 
 # ---------- menu actions ----------
@@ -2723,7 +2856,7 @@ try { win = +localStorage.getItem("gretun.win") || 120; } catch (e) {}
 
 function apply(s) {
   const total = s.peers.reduce((a, p) => a + p.rx + p.tx, 0);
-  DATA.version = s.version; DATA.ip = s.ip; DATA.other = s.other; DATA.xui = s.xui; DATA.metrics = s.metrics;
+  DATA.version = s.version; DATA.watch = s.watch; DATA.ip = s.ip; DATA.other = s.other; DATA.xui = s.xui; DATA.metrics = s.metrics;
   DATA.peers = s.peers.map(p => ({ name: p.name, fa: p.name, en: p.name, flag: flagFor(p.name), ip: p.ip, up: p.up,
     ms: p.ms == null ? null : Math.round(p.ms), load: total ? Math.round((p.rx + p.tx) * 100 / total) : 0, rx: p.rx, tx: p.tx,
     out: "gt-out-" + p.name, hasOut: p.out, relay: p.relay ? "set" : "" }));
@@ -2976,7 +3109,39 @@ async function netRemote(btn) {
 const settingsBase = pages.settings;
 pages.settings = () => settingsBase() + netCard();
 const settingsAll = pages.settings;
-pages.settings = () => '<div class="settings">' + settingsAll() + "</div>";
+S_("wTitle", "سوییچ خودکار ایران", "Automatic Iran failover");
+S_("wBody", "نگهبانی روی یک سرور خارج هر دو ایران را چک می‌کند. اگر ایران فعال خاموش یا خیلی کند شد، دامنه به ایران دیگر می‌رود. در پنل اصلی باید هاست همین دامنه باشد.", "A watcher on a foreign server checks both Iran servers and moves the domain when the active one is down or too slow. Your panel host must be this domain.");
+S_("wName", "دامنه‌ای که کاربرها به آن وصل می‌شوند", "Domain your users connect to");
+S_("wNeed", "اول ایران دوم را راه بیندازید (کارت «ایران دوم»).", "Set up the second Iran first.");
+S_("wServer", "نگهبان روی کدام سرور خارج", "Foreign server that runs the watcher");
+S_("wMs", "حداکثر تأخیر قابل قبول (ms)", "Highest acceptable delay (ms)");
+S_("wAfter", "بعد از چند ثانیه خرابی سوییچ کند", "Switch after this many seconds");
+S_("wBack", "وقتی ایران اول ۱۰ دقیقه سالم بود برگردد", "Return after the first Iran is healthy for 10 minutes");
+S_("wOn", "فعال‌سازی", "Enable");
+S_("wOff", "غیرفعال‌سازی (رمز SSH را بدهید)", "Disable (enter the SSH password)");
+S_("wState", "فعال است روی", "Running on");
+function watchCard() {
+  const w = DATA.watch;
+  if (!DATA.other) return '<div class="card section-gap"><h2>' + esc(t("wTitle")) + '</h2><p class="sub" style="margin-top:6px">' + esc(t("wNeed")) + "</p></div>";
+  return '<div class="card section-gap"><h2>' + esc(t("wTitle")) + '</h2><p class="sub" style="margin-top:4px;line-height:1.9">' + esc(t("wBody")) + "</p>" +
+    (w ? '<p class="sub" style="margin-top:8px">' + esc(t("wState")) + ' <b class="mono">' + esc(w.server) + "</b> · <b class=\"mono ltr\">" + esc(w.name) + "</b></p>" : "") +
+    fSelect("w_s", t("wServer"), DATA.peers.map(p => '<option value="' + esc(p.name) + '"' + (w && w.server === p.name ? " selected" : "") + ">" + esc(p.name) + " — " + esc(p.ip) + "</option>").join("")) +
+    fInput("w_t", t("token"), { type: "password" }) + fInput("w_z", "Zone", { ph: "example.com" }) + fInput("w_n", t("wName"), { ph: "ir.example.com", value: w ? w.name : "" }) +
+    fInput("w_m", t("wMs"), { value: "800" }) + fInput("w_a", t("wAfter"), { value: "60" }) +
+    '<label class="row" style="justify-content:flex-start;gap:8px;margin-top:12px"><input type="checkbox" id="w_b" style="width:18px;height:18px"> <span class="sub">' + esc(t("wBack")) + "</span></label>" +
+    fInput("w_u", t("sshUser"), { value: "root" }) + fInput("w_p", t("sshPass"), { type: "password" }) + fInput("w_o", t("sshPort"), { value: "22" }) +
+    '<button type="button" class="btn pri w" style="margin-top:14px" onclick="watchSave(this,false)">' + esc(t("wOn")) + "</button>" +
+    (w ? '<button type="button" class="btn w" style="margin-top:8px" onclick="watchSave(this,true)">' + esc(t("wOff")) + "</button>" : "") + "</div>";
+}
+async function watchSave(btn, off) {
+  if (!$("w_p").value) { setErr("w_p", t("sshPass")); return; }
+  await act(btn, async () => {
+    const j = await api("watch", { off, server: off && DATA.watch ? DATA.watch.server : $("w_s").value, token: $("w_t").value.trim(), zone: $("w_z").value.trim(), name: $("w_n").value.trim(),
+      max_ms: $("w_m").value.trim(), after: $("w_a").value.trim(), failback: $("w_b").checked, ssh_user: $("w_u").value.trim(), ssh_pass: $("w_p").value, ssh_port: $("w_o").value.trim() });
+    $("w_p").value = ""; await refresh(); showResult(j.text);
+  });
+}
+pages.settings = () => '<div class="settings">' + settingsAll() + watchCard() + "</div>";
 const goBase = go;
 go = function (x) { goBase(x); if (x === "settings") api("net").then(v => { net = v; if (tab === "settings" && $("veil").hidden && !$("app").contains(document.activeElement)) draw(); }).catch(() => {}); };
 
@@ -3078,7 +3243,7 @@ def web_action(name, d):
     if name == "state":
         outs = with_outbound(cfg)
         return {"index": cfg["index"], "ip": cfg["irans"][cfg["index"] - 1],
-                "xui": xui_state(cfg), "locations": with_bytes(cfg["locations"]), "other": cfg["irans"][2 - cfg["index"]],
+                "xui": xui_state(cfg), "watch": cfg.get("watch"), "iran_index": cfg["index"], "locations": with_bytes(cfg["locations"]), "other": cfg["irans"][2 - cfg["index"]],
                 "version": VERSION, "metrics": metrics(), "time": time.time(),
                 "peers": [{"name": p["name"], "ip": p["ip"], "out": p["name"] in outs,
                            "relay": bool(p.get("relay") or p.get("link")) or any(
@@ -3189,6 +3354,8 @@ def web_action(name, d):
             raise ValueError("Server not found")
         return {"text": optimize_remote(cfg, peer, text("ssh_user") or "root",
                                         str(d.get("ssh_pass", "")), int(text("ssh_port") or 22))}
+    if name == "watch":
+        return {"text": watch_setup(cfg, d)}
     if name == "edit":
         return {"text": replace_server(cfg, text("name"), text("old"), check_ip(text("ip")), text("link"),
                                        text("ssh_user") or "root", str(d.get("ssh_pass", "")),
@@ -3855,6 +4022,12 @@ def main():
     args = sys.argv[1:]
     if args[:1] == ["up"]:
         return up()
+    if args[:1] == ["watch"]:
+        return watch()
+    if args[:1] == ["watch-install"] and len(args) == 2:
+        return watch_install(args[1])
+    if args[:1] == ["watch-remove"]:
+        return watch_remove()
     if args[:1] == ["optimize"]:
         optimize()
         return print("BBR and network tuning enabled.")

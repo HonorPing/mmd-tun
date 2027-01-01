@@ -48,6 +48,9 @@ Mini app: Settings -> SSL (or menu **Mini App -> SSL certificate**). Give a doma
 ## Replace a server
 Servers -> **Change server**: give the new IP and SSH password. The tunnel is rebuilt and the x-ui inbounds move to the new IP.
 
+## Automatic failover between two Iran servers
+Settings -> Automatic Iran failover (after the second Iran is set up). A watcher on a foreign server connects to both and updates the Cloudflare record when the active one is down or too slow. Log: `journalctl -u gretun-watch -f` on that server.
+
 ## Network optimisation
 Settings -> Network optimisation: enable BBR (with undo), test the MTU of each tunnel and apply it, or enable BBR on a foreign server over SSH.
 
