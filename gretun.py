@@ -4,7 +4,7 @@ import base64, collections, contextlib, hashlib, hmac, http.server, io, ipaddres
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "6.0.2"
+VERSION = "6.0.3"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
 
 env = os.environ.get
@@ -644,6 +644,13 @@ def doctor():
     print("\n[tunnels]")
     print(sh("ip", "tunnel", "show").stdout.strip())
     print(sh("ip", "-4", "-o", "addr", "show").stdout.strip())
+    print("\n[ping]")
+    for p in cfg.get("peers", []):
+        ok = ping_via(target(p), p.get("dev"))[0]
+        print(f"  {p['name']:8} panel tunnel {target(p)}: {'OK' if ok else 'NO REPLY'}")
+        for dev, inner in tunnels_to(p["ip"]):
+            if dev != p.get("dev"):
+                print(f"           other tunnel {dev} {inner}: {'OK' if ping_via(inner, dev)[0] else 'NO REPLY'}")
     print("\n[gretun servers]")
     for p in cfg.get("peers", []):
         print(f"  {p['name']:8} public={p['ip']} inner={target(p)} dev={p.get('dev') or 'gt' + str(p['id'])}")
@@ -3499,13 +3506,37 @@ def metrics():
             "disk": round(100 * disk.used / disk.total)}
 
 
-def relay_stats(cfg, p):
-    """ping time (ms, None when down) and traffic counters of the GRE device"""
-    out = sh("ping", "-c", "1", "-W", "1", *(["-I", p["dev"]] if p.get("dev") else []), target(p))
+def tunnels_to(ip):
+    """(device, inner address of the other side) of every GRE tunnel to this public IP."""
+    addrs = sh("ip", "-4", "-o", "addr", "show").stdout
+    found = []
+    for dev, remote in re.findall(r"^(\S+?): gre/ip\s+remote (\d\S*)", sh("ip", "tunnel", "show").stdout, re.M):
+        m = re.search(rf"\b{re.escape(dev)}(?:@\S+)?\s+inet (\S+)", addrs)
+        if remote == ip and m and not re.match(r"gt\d", dev):
+            own = ipaddress.ip_interface(m.group(1))
+            found.append((dev, next((str(h) for h in own.network.hosts() if h != own.ip), str(own.ip))))
+    return found
+
+
+def ping_via(address, dev=None):
+    out = sh("ping", "-c", "1", "-W", "1", *(["-I", dev] if dev else []), address)
     m = re.search(r"time=([\d.]+)", out.stdout)
-    st = {"ms": float(m.group(1)) if m else None, "up": out.returncode == 0, "rx": 0, "tx": 0}
+    return out.returncode == 0, float(m.group(1)) if m else None
+
+
+def relay_stats(cfg, p):
+    """ping and traffic of the server's tunnel; a working hand-made tunnel to it counts too"""
+    dev = p.get("dev") or f"gt{p['id']}i{cfg['index']}"
+    up_, ms = ping_via(target(p), p.get("dev"))
+    if not up_:
+        for other, inner in tunnels_to(p["ip"]):
+            if other != dev:
+                up_, ms = ping_via(inner, other)
+                if up_:
+                    dev = other
+                    break
+    st = {"ms": ms, "up": up_, "rx": 0, "tx": 0}
     for key in ("rx", "tx"):
-        dev = p.get("dev") or f"gt{p['id']}i{cfg['index']}"
         try:
             with open(f"/sys/class/net/{dev}/statistics/{key}_bytes") as f:
                 st[key] = int(f.read())
