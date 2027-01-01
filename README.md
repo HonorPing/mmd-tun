@@ -12,9 +12,11 @@ user -> domain -> Iran (x-ui tunnel inbound) -> VLESS over GRE -> relay -> locat
 - Foreign relays: only GRE is configured there
 
 ## Install (Iran server)
+This repository is private, so the download needs a GitHub token that can read it:
 ```bash
-curl -Ls https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py -o gretun.py && python3 gretun.py app
+curl -fsSL -H "Authorization: Bearer TOKEN" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/HonorPing/mmd-tun/contents/gretun.py?ref=main" -o gretun.py && python3 gretun.py app
 ```
+Save the same token (one line, `chmod 600`) in `/etc/gretun/gh.token` on every server that runs gretun: then `Update`, the join commands and the second-Iran install command all include it automatically. Without a token the commands fall back to `raw.githubusercontent.com`, which returns 404 for a private repo.
 Open the printed link, then follow the steps: install x-ui, create a tunnel (foreign IP and SSH password), set the tunnel outbound, add inbounds.
 
 After installation run `gretun` for the terminal menu.
