@@ -4,12 +4,15 @@ import base64, collections, contextlib, hashlib, hmac, http.server, io, ipaddres
 import secrets, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 import urllib.parse, urllib.request
 
-VERSION = "6.0.3"
+VERSION = "6.0.4"
 UPDATE_URL = "https://raw.githubusercontent.com/HonorPing/mmd-tun/main/gretun.py"  # raw GitHub URL of this file
+REPO = "HonorPing/mmd-tun"
+REPO_PATH = "gretun.py"
 
 env = os.environ.get
 CONF_DIR = env("GT_CONF", "/etc/gretun")
 CONF = CONF_DIR + "/config.json"
+GH_TOKEN_FILE = CONF_DIR + "/gh.token"
 BIN = "/usr/local/bin/gretun"
 SYSTEMD = env("GT_SYSTEMD", "/etc/systemd/system")
 XUI_DB = env("GT_DB", "/etc/x-ui/x-ui.db")
@@ -39,6 +42,40 @@ def must(*cmd):
     if r.returncode:
         raise RuntimeError(" ".join(cmd) + ": " + r.stderr.strip())
     return r.stdout
+
+
+def gh_token():
+    """GitHub token for the private repo: GT_GH_TOKEN or the first line of /etc/gretun/gh.token."""
+    t = env("GT_GH_TOKEN", "").strip()
+    if not t:
+        try:
+            with open(GH_TOKEN_FILE) as f:
+                t = f.read().strip().splitlines()[0]
+        except (OSError, IndexError):
+            t = ""
+    return t
+
+
+def gh_headers():
+    t = gh_token()
+    return {"Authorization": "Bearer " + t} if t else {}
+
+
+def dl_cmd(dest="gretun.py"):
+    """Shell command that downloads this script (uses the token when the repo is private)."""
+    t = gh_token()
+    if t:
+        return (f'curl -fsSL -H "Authorization: Bearer {t}" -H "Accept: application/vnd.github.raw" '
+                f'"https://api.github.com/repos/{REPO}/contents/{REPO_PATH}?ref=main" -o {dest}')
+    return f"curl -fsSL {UPDATE_URL} -o {dest}"
+
+
+def ssh_precheck(host, port):
+    try:
+        with socket.create_connection((host, port), timeout=5):
+            return
+    except OSError:
+        raise ValueError(f"SSH {host}:{port} is not reachable from this server (offline host, firewall or wrong port)")
 
 
 def load():
@@ -393,6 +430,7 @@ def deploy(cfg, peer, user, password, port):
     irans = cfg["irans"]
     if peer.get("external") and not (len(irans) > 1 and irans[1]):
         return "This tunnel already exists and is in use. Nothing needed to be built."
+    ssh_precheck(peer["ip"], port)
     with open(os.path.abspath(__file__), "rb") as f:
         script = f.read()
     ssh_run(peer["ip"], port, user, password, "cat > gretun-join.py", script)
@@ -448,6 +486,7 @@ def replace_server(cfg, name, old_ip, new_ip, link, user, password, port):
     if peer and password:  # build the new side before touching anything here
         if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user) or not 0 < port < 65536:
             raise ValueError("Invalid SSH username or port")
+        ssh_precheck(new_ip, port)
         with open(os.path.abspath(__file__), "rb") as f:
             ssh_run(new_ip, port, user, password, "cat > gretun-join.py", f.read())
         sudo = "" if user == "root" else "sudo -S -p '' "
@@ -673,7 +712,7 @@ def doctor():
 def join_commands(cfg):
     for p in cfg["peers"]:
         code = encode({"id": p["id"], "irans": cfg["irans"]})
-        get = f"curl -Ls {UPDATE_URL} -o gretun.py && " if UPDATE_URL else ""
+        get = dl_cmd() + " && "
         print(f"\n--- Run on {p['name']} ({p['ip']}) ---\n{get}python3 gretun.py join {code}")
 
 
@@ -1140,20 +1179,32 @@ def latest_url():
     """Pin the download to the newest commit: the branch URL is cached by GitHub."""
     try:
         req = urllib.request.Request(
-            "https://api.github.com/repos/HonorPing/mmd-tun/commits/main",
-            headers={"Accept": "application/vnd.github.sha"})
+            f"https://api.github.com/repos/{REPO}/commits/main",
+            headers=dict({"Accept": "application/vnd.github.sha"}, **gh_headers()))
         with urllib.request.urlopen(req, timeout=15) as r:
             sha = r.read().decode().strip()
         if re.fullmatch(r"[0-9a-f]{40}", sha):
+            if gh_token():
+                return f"https://api.github.com/repos/{REPO}/contents/{REPO_PATH}?ref={sha}"
             return UPDATE_URL.replace("/main/", f"/{sha}/")
     except OSError:
         pass
+    if gh_token():
+        return f"https://api.github.com/repos/{REPO}/contents/{REPO_PATH}"
     return UPDATE_URL
 
 
 def update():
-    with urllib.request.urlopen(latest_url(), timeout=30) as r:
-        new = r.read().decode()
+    url = latest_url()
+    headers = {"Accept": "application/vnd.github.raw"} if gh_token() else {}
+    headers.update(gh_headers())
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as r:
+            new = r.read().decode()
+    except OSError as e:
+        return print(f"Update failed: {e}\n"
+                     "If the GitHub repository is private, save a token that can read it as one line in "
+                     f"{GH_TOKEN_FILE} (chmod 600) or set GT_GH_TOKEN, then run Update again.")
     compile(new, "gretun", "exec")
     if "gretun - GRE" not in new:
         return print("That file is not gretun.")
@@ -2855,7 +2906,12 @@ Object.assign(DATA, { logged: false, version: "", ip: "", other: "", peers: [], 
   speed: { running: false, done: false, rows: [], active: "" } });
 
 async function api(a, d) {
-  const r = await fetch("api/" + a, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d || {}) });
+  let r;
+  try {
+    r = await fetch("api/" + a, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d || {}) });
+  } catch (e) {
+    throw Error(lang === "fa" ? "ارتباط با پنل قطع شد (شبکه یا طولانی شدن عملیات). چند لحظه صبر کنید و صفحه را تازه کنید؛ ممکن است عملیات در سرور انجام شده باشد." : "Lost connection to the panel (network or the action took too long). Wait a moment and refresh; the action may have finished on the server.");
+  }
   const j = await r.json();
   if (r.status === 401 && a !== "login") { DATA.logged = false; closeSheet(); draw(); }
   if (!r.ok) throw Error(j.error || r.status);
@@ -3412,7 +3468,9 @@ def web_action(name, d):
                  for p in cfg["peers"]]
         clone = {k: v for k, v in cfg.items() if k not in ("adopted", "web", "dns")}
         code = encode(dict(clone, index=3 - cfg["index"], peers=peers))
-        return {"text": command_text(cfg) + "\n\n--- Import code for the other Iran (SECRET) ---\n" + code}
+        return {"text": "\n--- On the second Iran server (fresh: install x-ui first) ---\n"
+                + dl_cmd() + " && python3 gretun.py\n"
+                + command_text(cfg) + "\n\n--- Import code for the other Iran (SECRET) ---\n" + code}
     if name == "dns":
         if text("token"):
             cfg["dns"] = {"token": text("token"), "zone": text("zone"), "name": text("name")}
